@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"Kchat shared message server — WebSocket relay, ciphertext only, no paid service","engines":{"node":">=20"},"main":"server.js","name":"kchat-real-server","private":true,"scripts":{"start":"node server.js","test":"node test/relay-test.js"},"type":"commonjs","version":"1.0.0"}

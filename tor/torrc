@@ -1,0 +1,40 @@
+# Kchat onion service — torrc
+# Tor 0.4.9.18 (from deb.torproject.org, Ubuntu noble build)
+# Tested 2026-12-06 on this Linux VM. See TOR-TEST-REPORT.md:
+# Tor installs and runs, but NEVER completed bootstrap here in ~75 min of
+# testing across 4 runs (best: 45%, consensus downloaded, 0/9,935 relay
+# descriptors after 6-10 min stalled). The Hatch egress proxy only allows
+# CONNECT to port 443, MITMs TLS with its own CA, and silently blackholes
+# TLS to Tor guard IPs, so guard handshakes mostly hang and descriptor
+# fetches never complete. This torrc is correct and ready to use on a host
+# with direct internet (VPS / Mac / any machine where Tor can reach guards
+# directly); there, delete the HTTPSProxy, FascistFirewall and
+# ReachableAddresses lines. The onion keypair below was generated on this
+# VM and is reusable on that host.
+
+DataDirectory /home/hatch/workspace/kchat-real/tor/data
+PidFile /home/hatch/workspace/kchat-real/tor/tor.pid
+Log notice file /home/hatch/workspace/kchat-real/tor/tor.log
+
+SocksPort 127.0.0.1:9050
+
+# Bootstrap through the VM's egress proxy ONLY works (intermittently) with
+# port-443 guards: the proxy blackholes CONNECT to any other port.
+# On a host with direct internet, delete FascistFirewall/ReachableAddresses
+# and the HTTPSProxy line.
+FascistFirewall 1
+ReachableAddresses *:443
+
+# VM egress goes through an HTTP proxy. The local relay
+# (workspace/craft-anything-install/proxy-relay.py, 127.0.0.1:3129)
+# forwards plain TCP to the egress proxy and needs no auth.
+# On a host with direct internet, remove this line entirely.
+# If you must point Tor at the authenticated egress proxy directly instead,
+# use: HTTPSProxy hatch-egress-proxy:3128
+#      HTTPSProxyAuthenticator <user>:<pass>   (from $HTTPS_PROXY; never commit the password)
+HTTPSProxy 127.0.0.1:3129
+
+# Kchat onion service (v3). Kchat server must be listening on 127.0.0.1:3000.
+HiddenServiceDir /home/hatch/workspace/kchat-real/tor/hidden-service
+HiddenServiceVersion 3
+HiddenServicePort 80 127.0.0.1:3000

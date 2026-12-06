@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: kchat-real
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    rootDir: server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production

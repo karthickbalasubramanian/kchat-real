@@ -1,0 +1,1116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<meta name="color-scheme" content="light dark"/>
+<meta name="theme-color" content="#0b3d36"/>
+<link rel="icon" href="data:,"/>
+<title>Kchat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{
+  --bg:#eef2f0; --surface:#ffffff; --surface2:#f3f6f4; --ink:#12211d; --muted:#5c6f68; --line:#dce5e0;
+  --brand:#0b3d36; --brand2:#0e6b5e; --accent:#e9a13b; --bubble-me:#0e6b5e; --bubble-them:#ffffff;
+  --danger:#b42318; --ok:#12805c; --shadow:0 18px 50px rgba(11,61,54,.14); --radius:18px;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0c1210; --surface:#141d1a; --surface2:#1a2521; --ink:#edf4f0; --muted:#9db0a7; --line:#26332e; --bubble-them:#1c2925; --shadow:0 18px 50px rgba(0,0,0,.45); }
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:Manrope,system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit}
+button,[role="button"],select,input:not([type="checkbox"]){min-height:44px}
+button{cursor:pointer;border:0}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.hidden{display:none!important}
+
+/* ---------- Auth ---------- */
+.auth-wrap{min-height:100dvh;display:grid;place-items:center;padding:20px 16px 32px;background:
+  radial-gradient(700px 420px at 15% -5%, rgba(233,161,59,.28), transparent 60%),
+  radial-gradient(700px 500px at 95% 10%, rgba(14,107,94,.28), transparent 60%), var(--bg)}
+.auth-card{width:min(440px,100%);background:var(--surface);border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow);overflow:hidden}
+.auth-top{background:var(--brand);color:#fff;padding:26px 24px 22px}
+.logo-row{display:flex;align-items:center;gap:14px}
+.logo-mark{width:52px;height:52px;border-radius:16px;background:var(--accent);color:#12211d;display:grid;place-items:center;font-weight:800;font-size:26px;letter-spacing:-.03em}
+.auth-top h1{margin:0;font-size:30px;letter-spacing:-.03em;line-height:1}
+.auth-top p{margin:6px 0 0;color:#cfe6df;font-size:14.5px;line-height:1.45}
+.auth-body{padding:20px 22px 22px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--surface2);border:1px solid var(--line);border-radius:999px;padding:4px;margin-bottom:18px}
+.tabs button{border-radius:999px;background:transparent;font-weight:800;color:var(--muted);padding:0 10px}
+.tabs button.active{background:var(--surface);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.08)}
+label{display:block;font-size:13px;font-weight:700;margin:14px 0 6px}
+label:first-of-type{margin-top:0}
+input[type=text],input[type=tel],input[type=password],input[type=number],select,textarea{width:100%;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:12px 13px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--brand2)}
+.hint{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:6px}
+.btn{width:100%;border-radius:13px;font-weight:800;padding:13px 16px;margin-top:18px}
+.btn-primary{background:var(--brand2);color:#fff}
+.btn-primary:active{transform:scale(.99)}
+.btn-ghost{background:var(--surface2);color:var(--ink);border:1px solid var(--line)}
+.btn-accent{background:var(--accent);color:#1a1405}
+.error{background:#fef3f2;border:1px solid #fecdca;color:#7a271a;border-radius:12px;padding:10px 12px;font-size:13.5px;margin-top:14px;line-height:1.45}
+@media(prefers-color-scheme:dark){.error{background:#2a1512;border-color:#5c2b24;color:#fda29b}}
+.code-box{margin-top:16px;background:#fff8e6;border:1.5px dashed #d99a1f;border-radius:14px;padding:14px;text-align:center}
+@media(prefers-color-scheme:dark){.code-box{background:#241c08;border-color:#7a5a12}}
+.code-box .big{font-size:30px;letter-spacing:.35em;font-weight:800;margin:4px 0}
+.pw-meter{height:6px;background:var(--surface2);border-radius:99px;overflow:hidden;margin-top:8px}
+.pw-meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.checks{list-style:none;padding:0;margin:10px 0 0;font-size:12.5px;color:var(--muted);display:grid;gap:4px}
+.checks li::before{content:"○ ";} .checks li.ok{color:var(--ok)} .checks li.ok::before{content:"● "}
+
+/* ---------- App shell ---------- */
+.app{min-height:100dvh;display:flex;flex-direction:column;max-width:1180px;margin:0 auto;background:var(--surface);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.topbar{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:5}
+.topbar .mark{width:40px;height:40px;border-radius:12px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:800;font-size:19px}
+.topbar h2{margin:0;font-size:19px;letter-spacing:-.02em}
+.topbar .sub{font-size:12.5px;color:var(--muted)}
+.spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;background:#e6f4ef;color:#0b5a46;border-radius:999px;padding:6px 10px}
+@media(prefers-color-scheme:dark){.pill{background:#12352c;color:#7ee2c0}}
+.icon-btn{min-width:44px;min-height:44px;border-radius:12px;background:var(--surface2);border:1px solid var(--line);display:inline-grid;place-items:center;font-size:17px;padding:0 12px;font-weight:700}
+.layout{flex:1;display:grid;grid-template-columns:360px 1fr;min-height:0}
+.sidebar{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--surface)}
+.sidebar-tools{padding:12px;display:grid;gap:10px}
+.search{position:relative}.search input{padding-left:38px}.search span{position:absolute;left:12px;top:50%;transform:translateY(-50%);opacity:.55}
+.newchat-btn{background:var(--brand);color:#fff;border-radius:12px;font-weight:800;width:100%}
+.sec-label{padding:10px 16px 4px;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:800}
+.chat-list{overflow:auto;padding:4px 8px 16px}
+.chat-row{width:100%;display:flex;gap:12px;text-align:left;background:transparent;border-radius:14px;padding:11px 10px;align-items:center}
+.chat-row:hover,.chat-row.active{background:var(--surface2)}
+.avatar{width:48px;height:48px;flex:0 0 48px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:var(--brand2)}
+.avatar.a2{background:#7a4a12}.avatar.a3{background:#334155}.avatar.a4{background:#6d28d9}
+.chat-row .meta{min-width:0;flex:1}
+.chat-row .name{font-weight:800;display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-row .preview{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.chat-row .time{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.badge{background:var(--brand2);color:#fff;font-size:11px;min-width:20px;height:20px;border-radius:99px;display:inline-grid;place-items:center;padding:0 6px;font-weight:800}
+.mainpane{display:flex;flex-direction:column;min-height:0;background:
+  radial-gradient(500px 300px at 80% 0%, rgba(14,107,94,.07), transparent 60%), var(--surface2)}
+.empty-pane{margin:auto;text-align:center;padding:32px;max-width:420px;color:var(--muted);line-height:1.6}
+.empty-pane .big-ic{font-size:44px}
+.chat-head{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--line)}
+.back-btn{display:none}
+.messages{flex:1;overflow:auto;padding:16px 14px 8px;display:flex;flex-direction:column;gap:8px}
+.day{align-self:center;font-size:11.5px;background:var(--surface);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:4px 10px;font-weight:700}
+.msg{max-width:min(78%,560px);padding:10px 12px 7px;border-radius:16px;line-height:1.45;font-size:15px;position:relative;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.msg.me{align-self:flex-end;background:var(--bubble-me);color:#fff;border-bottom-right-radius:5px}
+.msg.them{align-self:flex-start;background:var(--bubble-them);border:1px solid var(--line);border-bottom-left-radius:5px}
+.msg .foot{display:flex;gap:6px;justify-content:flex-end;align-items:center;font-size:11px;opacity:.75;margin-top:4px}
+.msg .del{background:transparent;color:inherit;min-height:32px;min-width:32px;font-size:12px;opacity:.8;padding:2px 6px}
+.locked-pane{margin:auto;max-width:380px;text-align:center;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:var(--shadow)}
+.composer{background:var(--surface);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:flex-end}
+.composer textarea{flex:1;resize:none;max-height:110px;border-radius:14px}
+.send-btn{background:var(--brand2);color:#fff;border-radius:14px;min-width:52px;font-weight:800}
+.timer-sel{width:auto;min-width:104px;border-radius:12px;font-size:13px}
+.toolbar-row{display:flex;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--line)}
+.chip{border:1px solid var(--line);background:var(--surface2);border-radius:999px;padding:8px 12px;font-weight:700;font-size:13px;min-height:40px}
+.invite-btn{background:var(--surface);color:var(--ink);border:1.5px solid var(--brand2);border-radius:12px;font-weight:800;width:100%}
+.qr-wrap{display:grid;place-items:center;background:#fff;border:1.5px solid var(--line);border-radius:18px;padding:18px;margin:14px 0}
+.qr-wrap canvas,.qr-wrap img{width:200px!important;height:200px!important;image-rendering:pixelated}
+.invite-link{word-break:break-all;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;line-height:1.5}
+.btn-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn-row .btn{margin-top:12px}
+.divider{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;margin:20px 0 4px}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
+#scanVideo{width:100%;border-radius:14px;background:#000;aspect-ratio:4/3;object-fit:cover;margin-top:10px}
+.pill.tor-off{background:#fef3f2;color:#7a271a}
+@media(prefers-color-scheme:dark){.pill.tor-off{background:#2a1512;color:#fda29b}}
+.pill.tor-unset{background:#fff8e6;color:#7a4a12}
+@media(prefers-color-scheme:dark){.pill.tor-unset{background:#241c08;color:#f5c86e}}
+.tor-box{margin-top:14px;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--surface2)}
+.tor-box .check-row{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;font-weight:700;line-height:1.45;margin:0 0 10px}
+.tor-box .check-row input{margin-top:2px;flex:0 0 auto;min-height:20px}
+.tor-box label{margin:10px 0 6px}
+@media(max-width:560px){.pill{display:none}}
+
+/* Modal */
+.overlay{position:fixed;inset:0;background:rgba(6,20,16,.55);display:grid;place-items:end center;z-index:20;padding:0}
+@media(min-width:640px){.overlay{place-items:center;padding:20px}}
+.sheet{background:var(--surface);width:min(520px,100%);max-height:88dvh;overflow:auto;border-radius:22px 22px 0 0;padding:20px}
+@media(min-width:640px){.sheet{border-radius:22px}}
+.sheet h3{margin:0 0 6px;font-size:19px}
+.sheet p{color:var(--muted);line-height:1.55;font-size:14px}
+.safety{font-size:20px;letter-spacing:.12em;text-align:center;background:var(--surface2);border-radius:12px;padding:14px;line-height:1.7;word-break:break-all}
+.cipher{font-size:11.5px;word-break:break-all;background:#0b1f1a;color:#a7f3d0;border-radius:12px;padding:12px;line-height:1.6;max-height:140px;overflow:auto}
+@media(max-width:820px){
+  .layout{grid-template-columns:1fr}
+  .sidebar{border-right:0}
+  .mainpane{display:none}
+  .app.in-chat .sidebar{display:none}
+  .app.in-chat .mainpane{display:flex;min-height:calc(100dvh - 65px)}
+  .back-btn{display:inline-grid}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ AUTH ============ -->
+<div id="authView" class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-top">
+      <div class="logo-row">
+        <div class="logo-mark">K</div>
+        <div><h1>Kchat</h1><p>Private messaging with end-to-end encryption.</p></div>
+      </div>
+    </div>
+    <div class="auth-body">
+      <div class="tabs" role="tablist">
+        <button id="tabCreate" class="active" onclick="switchTab('create')">Create account</button>
+        <button id="tabLogin" onclick="switchTab('login')">Log in</button>
+      </div>
+
+      <!-- CREATE -->
+      <form id="createForm" onsubmit="return startCreate(event)">
+        <label for="cName">Your name</label>
+        <input id="cName" type="text" autocomplete="name" placeholder="e.g. Karthick" required/>
+        <label for="cPhone">Phone number</label>
+        <input id="cPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+91 98XXX XXXXX" required/>
+        <label for="cPass">Password — at least 8 characters</label>
+        <input id="cPass" type="password" autocomplete="new-password" placeholder="Create a strong password" required oninput="pwCheck()"/>
+        <div class="pw-meter"><i id="pwBar"></i></div>
+        <ul class="checks">
+          <li id="chkLen">8+ characters</li><li id="chkMix">Mix of letters and numbers</li><li id="chkCase">Upper and lower case</li>
+        </ul>
+        <label for="cPass2">Confirm password</label>
+        <input id="cPass2" type="password" autocomplete="new-password" placeholder="Type it again" required/>
+        <div id="createErr"></div>
+        <button class="btn btn-primary" type="submit">Continue → Get verification code</button>
+      </form>
+
+      <!-- VERIFY -->
+      <form id="verifyForm" class="hidden" onsubmit="return finishCreate(event)">
+        <p style="margin:0;line-height:1.55">Enter the 6-digit code to confirm your number.</p>
+        <div class="code-box"><div style="font-size:12.5px;font-weight:700;opacity:.75">YOUR VERIFICATION CODE</div><div class="big mono" id="codeShown">------</div></div>
+        <label for="vCode">6-digit code</label>
+        <input id="vCode" type="number" inputmode="numeric" placeholder="------" required/>
+        <div id="verifyErr"></div>
+        <button class="btn btn-primary" type="submit">Verify &amp; create my account</button>
+        <button class="btn btn-ghost" type="button" onclick="backToCreate()">← Back</button>
+      </form>
+
+      <!-- LOGIN -->
+      <form id="loginForm" class="hidden" onsubmit="return doLogin(event)">
+        <label for="lPhone">Phone number</label>
+        <input id="lPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+91 …" required/>
+        <label for="lPass">Password</label>
+        <input id="lPass" type="password" autocomplete="current-password" placeholder="Your Kchat password" required/>
+        <div id="loginErr"></div>
+        <button class="btn btn-primary" type="submit">Unlock Kchat</button>
+      </form>
+      <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:6px">
+        <label for="serverUrl">Server URL</label>
+        <input id="serverUrl" type="text" inputmode="url" value="" onchange="setServerUrl(this.value)"/>
+        <div class="hint">Your Kchat server address. Saved on this device — change it here any time before you log in.</div>
+        <div class="tor-box">
+          <label class="check-row" style="margin:0 0 10px"><input id="torMode" type="checkbox" checked onchange="setTorMode(this.checked)"/> <span>Route through Tor (default, on)</span></label>
+          <label for="onionAddress" style="margin:0 0 6px">Onion address</label>
+          <input id="onionAddress" type="text" inputmode="url" placeholder="http://&lt;your-onion-address&gt;.onion" onchange="setOnionAddress(this.value)"/>
+          <label class="check-row" style="margin:12px 0 0"><input id="allowLocalTest" type="checkbox" onchange="setAllowLocalTest(this.checked)"/> <span>Allow local test server (clearnet, no Tor) — testing only</span></label>
+          <p class="hint" style="margin-top:12px">Tor hides your IP address from the server. Your messages stay end-to-end encrypted. In a normal browser, Tor needs Tor Browser or Orbot running; in the Kchat Android app, Tor runs through Orbot — install Orbot (F-Droid / Play Store) and the app starts it for you.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="appView" class="app hidden">
+  <div class="topbar">
+    <div class="mark">K</div>
+    <div><h2>Kchat</h2><div class="sub" id="meLine">—</div></div>
+    <div class="spacer"></div>
+    <span class="pill">🔒 End-to-end encrypted</span>
+    <span class="pill tor-unset" id="torPill">Tor: not configured</span>
+    <button class="icon-btn" onclick="openMyInvite()" aria-label="My invite QR and link" title="My invite — QR &amp; link">▦ Invite</button>
+    <button class="icon-btn" onclick="lockApp()" aria-label="Lock Kchat">Lock</button>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-tools">
+        <div class="search"><span>⌕</span><input id="searchBox" type="text" placeholder="Search chats" oninput="renderList()"/></div>
+        <button class="newchat-btn" onclick="openNewChat()">＋ New chat</button>
+        <button class="invite-btn" onclick="openMyInvite()">▦ My invite — QR code &amp; link</button>
+      </div>
+      <div class="sec-label">Your chats</div>
+      <div class="chat-list" id="chatList"></div>
+      <div class="sec-label">Try a demo chat</div>
+      <div class="chat-list" id="demoList" style="flex:0 1 auto"></div>
+    </aside>
+
+    <section class="mainpane" id="mainPane">
+      <div id="emptyPane" class="empty-pane">
+        <div class="big-ic">💬</div>
+        <h3 style="color:var(--ink);margin:10px 0 6px">Pick a chat, or start a new one</h3>
+        <p>Start a chat with any phone number using <b>New chat</b>.</p>
+      </div>
+
+      <div id="chatPane" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
+        <div class="chat-head">
+          <button class="icon-btn back-btn" onclick="closeChat()" aria-label="Back to chats">←</button>
+          <div class="avatar" id="chAvatar">?</div>
+          <div style="min-width:0;flex:1"><div style="font-weight:800" id="chName">—</div><div class="sub" style="font-size:12.5px;color:var(--muted)" id="chPhone">—</div></div>
+          <button class="icon-btn" onclick="openSafety()" aria-label="Safety number">🛡</button>
+          <button class="icon-btn" onclick="openChatSettings()" aria-label="Chat settings">⋯</button>
+        </div>
+        <div class="toolbar-row">
+          <button class="chip" onclick="openSafety()">Safety number</button>
+          <button class="chip" onclick="openProof()">Encryption proof</button>
+          <button class="chip" id="chatLockChip" onclick="openChatPassword()">Set chat password</button>
+        </div>
+        <div class="messages" id="messages"></div>
+        <div id="lockedPane" class="locked-pane hidden">
+          <div style="font-size:36px">🔐</div>
+          <h3 style="margin:8px 0 4px">This chat is password protected</h3>
+          <p style="color:var(--muted);line-height:1.55;margin:0 0 12px">Enter this chat's own password to see its messages. It stays hidden in your chat list until you do.</p>
+          <input id="unlockChatPass" type="password" placeholder="Chat password" style="text-align:center"/>
+          <div id="unlockErr"></div>
+          <button class="btn btn-primary" onclick="unlockChat()">Unlock chat</button>
+        </div>
+        <form class="composer" id="composer" onsubmit="return sendMsg(event)">
+          <select class="timer-sel" id="timerSel" aria-label="Self-destruct timer" title="Self-destruct timer">
+            <option value="0">Timer off</option><option value="10">⏱ 10 sec</option><option value="60">⏱ 1 min</option><option value="300">⏱ 5 min</option>
+          </select>
+          <textarea id="msgInput" rows="1" placeholder="Message… (encrypted before sending)"></textarea>
+          <button class="send-btn" type="submit" aria-label="Send">➤</button>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- ============ LOCK SCREEN ============ -->
+<div id="lockView" class="auth-wrap hidden">
+  <div class="auth-card">
+    <div class="auth-top"><div class="logo-row"><div class="logo-mark">K</div><div><h1>Kchat is locked</h1><p id="lockWho">Enter your password to unlock your keys and chats.</p></div></div></div>
+    <div class="auth-body">
+      <form onsubmit="return doUnlock(event)">
+        <label for="uPass">Password</label>
+        <input id="uPass" type="password" autocomplete="current-password" placeholder="Your Kchat password" required/>
+        <div id="unlockAppErr"></div>
+        <button class="btn btn-primary" type="submit">Unlock</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL ============ -->
+<div id="overlay" class="overlay hidden"><div class="sheet" id="sheet"></div></div>
+
+<script>
+/* ================= State ================= */
+var account = null;          // {name, phone, token, keyPair}
+var chats = [];              // {phone,name,peerPubJwk,sharedKey,safety,passHash,unlocked,messages:[{id,from,cipher,iv,plain,timer,read,ts,deleted}],loaded,unread,lastTs}
+var activeId = null;         // peer phone of the open chat
+var pendingSignup = null;    // {signupId,name,phone,pass,code}
+var newDeviceNote = false;
+var ws = null, wsRetry = null, pollTimer = null;
+
+/* Local test server only. It is NEVER the default while Tor mode is on:
+   with Tor on, getServerUrl() returns only the configured .onion address. */
+var DEFAULT_SERVER_URL = 'http://127.0.0.1:3000';
+/* The Kchat onion service address (v3 keypair generated 2026-12-06, see
+   ../tor/TOR-TEST-REPORT.md). It is the default onion address, so Tor mode
+   is configured out of the box. The service is NOT published yet (Tor could
+   not bootstrap on this VM), so connecting will fail until the server runs
+   Tor on a direct-internet host with the keys in ../tor/hidden-service/. */
+var DEFAULT_ONION_ADDRESS = 'http://fiqd7znkxasptnjwdzris23rclgwchduebznqo7ohvwnkuom7v4i2fad.onion';
+var TOR_ONLY_ERROR = 'Tor is on \u2014 Kchat will only connect to a .onion address. Turn Tor off, or enter your onion address.';
+var CLEARNET_BLOCKED_ERROR = 'Clearnet is blocked \u2014 check \u201cAllow local test server (clearnet, no Tor) \u2014 testing only\u201d to connect to a non-.onion address for testing, or turn Tor on and enter your onion address.';
+
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function initials(n){return n.trim().split(/\s+/).map(function(w){return w[0]}).join('').slice(0,2).toUpperCase()||'?'}
+function nowTime(ts){var d=new Date(ts);return d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}
+function b64(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s)}
+function unb64(s){var bin=atob(s),b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b}
+
+async function sha256(str){
+  var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return b64(buf);
+}
+async function makeIdentity(){
+  return crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'}, true, ['deriveKey','deriveBits']);
+}
+async function deriveChatKey(myPriv, peerPub){
+  return crypto.subtle.deriveKey({name:'ECDH',public:peerPub}, myPriv,
+    {name:'AES-GCM',length:256}, true, ['encrypt','decrypt']);
+}
+async function safetyNumber(key){
+  var raw = await crypto.subtle.exportKey('raw', key);
+  var h = await crypto.subtle.digest('SHA-256', raw);
+  var bytes = new Uint8Array(h), groups=[];
+  for(var i=0;i<8;i++){ groups.push(String((bytes[i*2]*256+bytes[i*2+1])%100000).padStart(5,'0')); }
+  return groups.join(' ');
+}
+async function encryptText(key, text){
+  var iv = crypto.getRandomValues(new Uint8Array(12));
+  var ct = await crypto.subtle.encrypt({name:'AES-GCM',iv:iv}, key, new TextEncoder().encode(text));
+  return {cipher:b64(ct), iv:b64(iv)};
+}
+async function decryptText(key, cipherB64, ivB64){
+  var pt = await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(ivB64)}, key, unb64(cipherB64));
+  return new TextDecoder().decode(pt);
+}
+async function importPeerPub(jwk){
+  return crypto.subtle.importKey('jwk', jwk, {name:'ECDH', namedCurve:'P-256'}, true, []);
+}
+
+/* ================= Server URL + Tor =================
+   Tor mode is ON by default. While it is on, the client connects ONLY to
+   a .onion address (taken from the Onion address field) and never falls
+   back to clearnet. The local-test escape hatch only works when Tor mode
+   is OFF. Settings persist in localStorage: kchat_tor_mode,
+   kchat_onion_address, kchat_allow_local_test. */
+function isOnionUrl(u){
+  u = (u||'').trim();
+  if(!u) return false;
+  try{ return new URL(u).hostname.toLowerCase().endsWith('.onion'); }
+  catch(e){ return /^[a-z0-9-]+\.onion(:\d+)?(\/|$)/i.test(u.replace(/^https?:\/\//i,'')); }
+}
+function getTorMode(){
+  try{ var v = localStorage.getItem('kchat_tor_mode'); return v === null ? true : v === '1'; }
+  catch(e){ return true; }
+}
+function getOnionAddress(){
+  try{
+    var stored = (localStorage.getItem('kchat_onion_address') || '').trim().replace(/\/+$/,'');
+    return stored || DEFAULT_ONION_ADDRESS;   // default: the generated Kchat onion address
+  }
+  catch(e){ return DEFAULT_ONION_ADDRESS; }
+}
+function getAllowLocalTest(){
+  try{ return localStorage.getItem('kchat_allow_local_test') === '1'; }
+  catch(e){ return false; }
+}
+function getServerUrl(){
+  if(getTorMode()){
+    var o = getOnionAddress();
+    return (o && isOnionUrl(o)) ? o : '';   // no onion configured -> not configured, never clearnet
+  }
+  var u = (localStorage.getItem('kchat_server_url') || '').trim().replace(/\/+$/,'');
+  return u || DEFAULT_SERVER_URL;
+}
+/* The single enforcement gate: every API call and every WebSocket
+   connection goes through this. Returns {ok, url, message}. */
+function torCheck(){
+  var u = getServerUrl();
+  if(getTorMode()){
+    if(!u || !isOnionUrl(u)) return {ok:false, url:'', message:TOR_ONLY_ERROR};
+    return {ok:true, url:u, message:''};
+  }
+  if(!u) return {ok:false, url:'', message:'Enter a server URL.'};
+  if(!isOnionUrl(u) && !getAllowLocalTest()) return {ok:false, url:'', message:CLEARNET_BLOCKED_ERROR};
+  return {ok:true, url:u, message:''};
+}
+function setServerUrl(u){
+  u = (u||'').trim().replace(/\/+$/,'');
+  if(u) localStorage.setItem('kchat_server_url', u);
+  updateTorPill();
+  return getServerUrl();
+}
+function setTorMode(on){
+  try{ localStorage.setItem('kchat_tor_mode', on ? '1' : '0'); }catch(e){}
+  syncTorFields(); updateTorPill();
+}
+function setOnionAddress(u){
+  u = (u||'').trim().replace(/\/+$/,'');
+  try{ localStorage.setItem('kchat_onion_address', u); }catch(e){}
+  syncTorFields(); updateTorPill();
+}
+function setAllowLocalTest(on){
+  try{ localStorage.setItem('kchat_allow_local_test', on ? '1' : '0'); }catch(e){}
+  updateTorPill();
+}
+/* Native Tor state, set by the Android app (MainActivity) when it runs
+   inside the APK. Absent in a normal browser, where the pill falls back to
+   the plain 'Tor: on' text. Shape: {orbotInstalled, proxySet, torReady,
+   torStatus} — torStatus is Orbot's status broadcast: ON / OFF / STARTING /
+   STOPPING / unknown. The app re-dispatches a 'kchattor' event whenever it
+   changes, and updateTorPill() re-reads it. */
+function getNativeTor(){
+  try{ if(window.KchatTor && typeof window.KchatTor === 'object') return window.KchatTor; }catch(e){}
+  return null;
+}
+function updateTorPill(){
+  var pill = $('torPill'); if(!pill) return;
+  var tor = getTorMode(), u = getServerUrl();
+  pill.classList.remove('tor-off','tor-unset');
+  if(tor && u && isOnionUrl(u)){
+    var nt = getNativeTor();
+    if(nt && nt.orbotInstalled === false){ pill.textContent = 'Tor: Orbot missing'; pill.classList.add('tor-unset'); }
+    else if(nt && nt.torReady){ pill.textContent = 'Tor: Orbot ready'; }
+    else if(nt && nt.torStatus === 'STARTING'){ pill.textContent = 'Tor: Orbot starting…'; pill.classList.add('tor-unset'); }
+    else { pill.textContent = 'Tor: on'; }
+  }
+  else if(tor){ pill.textContent = 'Tor: not configured'; pill.classList.add('tor-unset'); }
+  else { pill.textContent = 'Tor: off \u2014 clearnet'; pill.classList.add('tor-off'); }
+}
+function syncTorFields(){
+  var tor = getTorMode();
+  var tm = $('torMode'); if(tm) tm.checked = tor;
+  var oa = $('onionAddress'); if(oa) oa.value = getOnionAddress();
+  var al = $('allowLocalTest'); if(al){ al.checked = getAllowLocalTest(); al.disabled = tor; }
+  var su = $('serverUrl');
+  if(su){ su.value = getServerUrl() || ''; su.disabled = tor; su.title = tor ? 'Derived from your onion address while Tor is on.' : ''; }
+}
+function wsUrl(){
+  var chk = torCheck();
+  if(!chk.ok) return '';
+  var base = chk.url.replace(/^http:\/\//,'ws://').replace(/^https:\/\//,'wss://');
+  return base + '/ws?token=' + encodeURIComponent(account && account.token ? account.token : '');
+}
+
+/* ================= API ================= */
+async function api(path, opts){
+  opts = opts || {};
+  var chk = torCheck();   // .onion-only while Tor is on; no silent clearnet fallback
+  if(!chk.ok) throw new Error(chk.message);
+  var headers = {'Content-Type':'application/json'};
+  if(account && account.token) headers['Authorization'] = 'Bearer ' + account.token;
+  var res;
+  try{
+    res = await fetch(chk.url + path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+  }catch(e){
+    throw new Error('Could not reach the server at ' + chk.url + '. Check the Server URL and that the server is running.');
+  }
+  var data = null;
+  try{ data = await res.json(); }catch(e){}
+  if(!res.ok){
+    var msg = (data && data.error) || ('Server error ' + res.status);
+    if(res.status === 401 && account && account.token) onSignedOut();
+    throw new Error(msg);
+  }
+  return data;
+}
+
+/* ================= Identity vault =================
+   The ECDH private key never sits in localStorage in the clear. It is
+   wrapped with an AES-256-GCM key derived from the account password
+   (PBKDF2, 100k iterations, random salt) and stored as {salt, iv, cipher}.
+   Unlocking needs the password, which is never stored. */
+function vaultKey(phone){ return 'kchat_vault_' + phone; }
+async function deriveVaultKey(password, salt){
+  var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt:salt, iterations:100000, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function createVault(phone, password, keyPair){
+  var jwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey);
+  var salt = crypto.getRandomValues(new Uint8Array(16));
+  var iv = crypto.getRandomValues(new Uint8Array(12));
+  var key = await deriveVaultKey(password, salt);
+  var ct = await crypto.subtle.encrypt({name:'AES-GCM', iv:iv}, key, new TextEncoder().encode(JSON.stringify(jwk)));
+  localStorage.setItem(vaultKey(phone), JSON.stringify({salt:b64(salt), iv:b64(iv), cipher:b64(ct)}));
+}
+async function unlockVault(phone, password){
+  var raw = localStorage.getItem(vaultKey(phone));
+  if(!raw) return null;
+  var v = JSON.parse(raw);
+  var key = await deriveVaultKey(password, unb64(v.salt));
+  var pt = await crypto.subtle.decrypt({name:'AES-GCM', iv:unb64(v.iv)}, key, unb64(v.cipher));
+  var jwk = JSON.parse(new TextDecoder().decode(pt));
+  var priv = await crypto.subtle.importKey('jwk', jwk, {name:'ECDH', namedCurve:'P-256'}, true, ['deriveKey']);
+  var pub = await crypto.subtle.importKey('jwk', {kty:'EC', crv:'P-256', x:jwk.x, y:jwk.y}, {name:'ECDH', namedCurve:'P-256'}, true, []);
+  return {privateKey: priv, publicKey: pub};
+}
+
+/* ================= Auth ================= */
+function switchTab(which){
+  $('tabCreate').classList.toggle('active', which==='create');
+  $('tabLogin').classList.toggle('active', which==='login');
+  $('createForm').classList.toggle('hidden', which!=='create');
+  $('loginForm').classList.toggle('hidden', which!=='login');
+  $('verifyForm').classList.add('hidden');
+}
+function pwCheck(){
+  var p=$('cPass').value, score=0;
+  var len=p.length>=8, mix=/[a-zA-Z]/.test(p)&&/[0-9]/.test(p), cs=/[a-z]/.test(p)&&/[A-Z]/.test(p);
+  if(len)score++; if(mix)score++; if(cs)score++; if(p.length>=12)score++;
+  $('pwBar').style.width=(score*25)+'%';
+  $('chkLen').classList.toggle('ok',len); $('chkMix').classList.toggle('ok',mix); $('chkCase').classList.toggle('ok',cs);
+}
+function errBox(id,msg){ $(id).innerHTML = msg ? '<div class="error">'+esc(msg)+'</div>' : ''; }
+function normPhone(p){ return p.replace(/[\s\-()]/g,''); }
+
+async function startCreate(e){
+  e.preventDefault(); errBox('createErr','');
+  var name=$('cName').value.trim(), phone=normPhone($('cPhone').value), p1=$('cPass').value, p2=$('cPass2').value;
+  if(name.length<2) return errBox('createErr','Please enter your name.'), false;
+  if(!/^\+?\d{7,15}$/.test(phone)) return errBox('createErr','Enter a valid phone number, with country code if you have one (e.g. +91…).'), false;
+  if(p1.length<8) return errBox('createErr','Password must be at least 8 characters.'), false;
+  if(p1!==p2) return errBox('createErr','The two passwords do not match.'), false;
+  var data;
+  try{
+    data = await api('/api/signup', {method:'POST', body:{name:name, phone:phone, password:p1}});
+  }catch(err){ return errBox('createErr', err.message), false; }
+  pendingSignup = {signupId:data.signupId, name:name, phone:phone, pass:p1, code:String(data.code)};
+  $('codeShown').textContent = String(data.code).split('').join(' ');
+  $('createForm').classList.add('hidden'); $('verifyForm').classList.remove('hidden');
+  $('vCode').focus();
+  return false;
+}
+function backToCreate(){ $('verifyForm').classList.add('hidden'); $('createForm').classList.remove('hidden'); }
+
+async function finishCreate(e){
+  e.preventDefault(); errBox('verifyErr','');
+  if(!pendingSignup) return false;
+  if($('vCode').value.trim() !== pendingSignup.code) return errBox('verifyErr','That code does not match. Check the code shown above and try again.'), false;
+  var kp = await makeIdentity();
+  var pubJwk = await crypto.subtle.exportKey('jwk', kp.publicKey);
+  var data;
+  try{
+    data = await api('/api/verify', {method:'POST', body:{signupId:pendingSignup.signupId, code:pendingSignup.code, publicKey:pubJwk}});
+  }catch(err){ return errBox('verifyErr', err.message), false; }
+  await createVault(pendingSignup.phone, pendingSignup.pass, kp);
+  account = {name:data.name, phone:data.phone, token:data.token, keyPair:kp};
+  saveSession();
+  pendingSignup = null;
+  enterApp();
+  return false;
+}
+
+async function loginWith(phone, password){
+  var data = await api('/api/login', {method:'POST', body:{phone:phone, password:password}});
+  var kp = null;
+  try{ kp = await unlockVault(phone, password); }catch(e){ kp = null; }
+  if(kp && data.publicKey){
+    try{
+      var myPub = await crypto.subtle.exportKey('jwk', kp.publicKey);
+      if(myPub.x !== data.publicKey.x || myPub.y !== data.publicKey.y) kp = null;
+    }catch(e){ kp = null; }
+  }
+  account = {name:data.name, phone:data.phone, token:data.token, keyPair:kp};
+  if(!kp){
+    // New device (no vault here, or the key was rotated elsewhere): make a
+    // fresh keypair, wrap it in a new vault, and publish the new public key.
+    // Messages encrypted to the old key cannot be decrypted on this device.
+    kp = await makeIdentity();
+    account.keyPair = kp;
+    await createVault(phone, password, kp);
+    var pubJwk = await crypto.subtle.exportKey('jwk', kp.publicKey);
+    await api('/api/key', {method:'POST', body:{publicKey:pubJwk}});
+    newDeviceNote = true;
+  }
+  saveSession();
+}
+function saveSession(){
+  try{ localStorage.setItem('kchat_session', JSON.stringify({token:account.token, phone:account.phone, name:account.name})); }catch(e){}
+}
+function clearSession(){ try{ localStorage.removeItem('kchat_session'); }catch(e){} }
+
+async function doLogin(e){
+  e.preventDefault(); errBox('loginErr','');
+  var phone=normPhone($('lPhone').value);
+  try{ await loginWith(phone, $('lPass').value); }
+  catch(err){ return errBox('loginErr', err.message), false; }
+  enterApp();
+  return false;
+}
+
+/* ================= App ================= */
+function enterApp(){
+  $('authView').classList.add('hidden'); $('lockView').classList.add('hidden'); $('appView').classList.remove('hidden');
+  $('meLine').textContent = account.name + ' · ' + account.phone;
+  // Real server chats only — hide the demo-chat section of the sidebar.
+  document.querySelectorAll('.sec-label').forEach(function(el){ if(el.textContent.indexOf('demo')!==-1) el.style.display='none'; });
+  var dl=$('demoList'); if(dl) dl.style.display='none';
+  if(newDeviceNote){ showNewDeviceNote(); newDeviceNote=false; }
+  renderList();
+  connectWS();
+  startPoll();
+  loadConversations().catch(function(){});
+}
+function lockApp(){
+  stopPoll();
+  if(ws){ try{ws.close();}catch(e){} ws=null; }
+  if(account){ account.keyPair=null; account.token=null; }
+  chats=[]; activeId=null;
+  $('appView').classList.add('hidden'); $('lockView').classList.remove('hidden');
+  $('lockWho').textContent = 'Locked for ' + account.name + ' (' + account.phone + '). Enter your password to unlock your keys and chats.';
+  setTimeout(function(){$('uPass').focus()},50);
+}
+async function doUnlock(e){
+  e.preventDefault(); errBox('unlockAppErr','');
+  if(!account){ $('lockView').classList.add('hidden'); $('authView').classList.remove('hidden'); return false; }
+  var phone = account.phone;
+  try{ await loginWith(phone, $('uPass').value); }
+  catch(err){ return errBox('unlockAppErr', err.message), false; }
+  $('uPass').value='';
+  enterApp();
+  return false;
+}
+function onSignedOut(){
+  stopPoll();
+  if(ws){ try{ws.close();}catch(e){} ws=null; }
+  account=null; chats=[]; activeId=null;
+  clearSession();
+  $('appView').classList.add('hidden'); $('lockView').classList.add('hidden'); $('authView').classList.remove('hidden');
+  switchTab('login');
+  errBox('loginErr','Your session ended. Please log in again.');
+}
+function showNewDeviceNote(){
+  if($('newDeviceNote')) return;
+  var bar=document.createElement('div');
+  bar.id='newDeviceNote';
+  bar.style.cssText='margin:12px 12px 0;background:var(--surface2);border:1.5px solid var(--accent);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;color:var(--ink)';
+  bar.innerHTML='New device: a new encryption key was created here, so older messages cannot be decrypted on this device. New messages will work normally. <button style="float:right;background:none;border:0;min-height:0;min-width:0;font-weight:800;padding:0 2px" onclick="this.parentElement.remove()" aria-label="Dismiss">✕</button>';
+  var sb=document.querySelector('.sidebar');
+  sb.insertBefore(bar, sb.firstChild);
+}
+
+/* ================= Chats (server-backed) ================= */
+function chatPassKey(phone){ return 'kchat_chatpass_' + phone; }
+function storedChatPass(phone){ try{ return localStorage.getItem(chatPassKey(phone)); }catch(e){ return null; } }
+function hiddenMap(){
+  try{ return JSON.parse(localStorage.getItem('kchat_hidden_chats')||'{}'); }catch(e){ return {}; }
+}
+function hideChat(phone){
+  var h = hiddenMap(); h[phone]=Date.now();
+  try{ localStorage.setItem('kchat_hidden_chats', JSON.stringify(h)); }catch(e){}
+}
+
+async function getOrCreateChat(peerPhone, peerName, peerPubJwk){
+  var existing = chats.find(function(c){return c.phone===peerPhone});
+  if(existing) return existing;
+  var peerPub = await importPeerPub(peerPubJwk);
+  var shared = await deriveChatKey(account.keyPair.privateKey, peerPub);
+  var safety = await safetyNumber(peerPub);
+  var passHash = storedChatPass(peerPhone);
+  var chat = {phone:peerPhone, name:peerName, peerPubJwk:peerPubJwk, sharedKey:shared, safety:safety,
+              passHash:passHash, unlocked:!passHash, messages:[], loaded:false, unread:0, lastTs:0};
+  chats.push(chat);
+  return chat;
+}
+async function decryptInto(chat, m){
+  if(m.deleted){ m.plain='This message was deleted'; return; }
+  try{ m.plain = await decryptText(chat.sharedKey, m.cipher, m.iv); }
+  catch(e){ m.plain = '⚠️ Could not decrypt this message — the encryption key changed on the other device.'; }
+}
+function scheduleExpiry(chat, m){
+  setTimeout(function(){ removeMsg(chat, m.id); }, m.timer*1000);
+}
+function removeMsg(chat, id){
+  chat.messages = chat.messages.filter(function(m){return m.id!==id});
+  if(activeId===chat.phone) renderMessages();
+  renderList();
+}
+function activeChat(){ return chats.find(function(c){return c.phone===activeId}) || null; }
+
+async function refreshMessages(chat){
+  var data = await api('/api/messages?peer='+encodeURIComponent(chat.phone));
+  var known = {};
+  chat.messages.forEach(function(m){ known[m.id]=m; });
+  for(var i=0;i<data.messages.length;i++){
+    var sm = data.messages[i];
+    var m = known[sm.id];
+    if(!m){
+      m = {id:sm.id, from: sm.from===account.phone?'me':'them', cipher:sm.cipher, iv:sm.iv,
+           timer:sm.timer||0, read:!!sm.read, ts:sm.ts, deleted:!!sm.deleted};
+      await decryptInto(chat, m);
+      chat.messages.push(m);
+      if(m.timer>0) scheduleExpiry(chat, m);
+    } else if(m.cipher!==sm.cipher || m.iv!==sm.iv || m.read!==sm.read || m.deleted!==sm.deleted){
+      m.cipher=sm.cipher; m.iv=sm.iv; m.read=!!sm.read; m.deleted=!!sm.deleted;
+      await decryptInto(chat, m);
+    }
+  }
+  chat.messages.sort(function(a,b){return a.ts-b.ts;});
+  chat.loaded = true;
+  chat.unread = chat.messages.filter(function(x){return x.from==='them'&&!x.read;}).length;
+}
+
+async function loadConversations(){
+  var data = await api('/api/conversations');
+  var hidden = hiddenMap();
+  for(var i=0;i<data.conversations.length;i++){
+    var conv = data.conversations[i];
+    if(hidden[conv.peer] && conv.lastTs <= hidden[conv.peer]) continue;
+    if(hidden[conv.peer]){
+      delete hidden[conv.peer];
+      try{ localStorage.setItem('kchat_hidden_chats', JSON.stringify(hidden)); }catch(e){}
+    }
+    var chat = chats.find(function(c){return c.phone===conv.peer});
+    if(!chat){
+      try{
+        var lk = await api('/api/lookup?phone='+encodeURIComponent(conv.peer));
+        chat = await getOrCreateChat(conv.peer, lk.name, lk.publicKey);
+      }catch(e){ continue; }
+    }
+    var oldTs = chat.lastTs || 0;
+    chat.lastTs = conv.lastTs || 0;
+    if(!chat.loaded || conv.lastTs > oldTs){
+      try{ await refreshMessages(chat); }catch(e){}
+    }
+    if(chat.loaded) chat.unread = chat.messages.filter(function(x){return x.from==='them'&&!x.read;}).length;
+    else chat.unread = conv.unread || 0;
+  }
+  renderList();
+}
+
+function lastPreview(c){
+  if(c.passHash && !c.unlocked) return '🔐 Password protected — tap to unlock';
+  if(!c.loaded) return 'Encrypted message — tap to open';
+  if(!c.messages.length) return 'No messages yet';
+  var m=c.messages[c.messages.length-1];
+  return (m.from==='me'?'You: ':'') + m.plain;
+}
+function renderList(){
+  var q = ($('searchBox').value||'').toLowerCase();
+  function row(c, idx){
+    var unread = c.unread||0;
+    var last = c.loaded ? c.messages[c.messages.length-1] : null;
+    return '<button class="chat-row'+(c.phone===activeId?' active':'')+'" onclick="openChat(\''+c.phone+'\')">'
+      +'<div class="avatar a'+((idx%4)+1)+'">'+esc(initials(c.name))+'</div>'
+      +'<div class="meta"><div class="name">'+esc(c.name)+(c.passHash?' <span title="Chat password set">🔐</span>':'')+'</div>'
+      +'<div class="preview">'+esc(lastPreview(c))+'</div></div>'
+      +(last?'<div style="text-align:right"><div class="time">'+nowTime(last.ts)+'</div>'+(unread?'<div style="margin-top:4px"><span class="badge">'+unread+'</span></div>':'')+'</div>':'')
+      +'</button>';
+  }
+  var mine = chats.filter(function(c){return c.name.toLowerCase().includes(q)||c.phone.includes(q)});
+  mine.sort(function(a,b){return (b.lastTs||0)-(a.lastTs||0);});
+  $('chatList').innerHTML = mine.length ? mine.map(row).join('') : '<p style="padding:6px 10px;color:var(--muted);font-size:13.5px;line-height:1.5">No chats yet. Tap <b>New chat</b> and enter a friend\'s phone number to start one.</p>';
+}
+
+async function markChatRead(c){
+  var unread = c.messages.filter(function(m){return m.from==='them' && !m.read;});
+  for(var i=0;i<unread.length;i++){
+    try{ await api('/api/messages/'+encodeURIComponent(unread[i].id)+'/read', {method:'POST'}); unread[i].read=true; }catch(e){}
+  }
+  c.unread = 0;
+}
+async function openChat(phone){
+  activeId = phone;
+  var c = activeChat(); if(!c) return;
+  try{ await refreshMessages(c); }catch(e){}
+  await markChatRead(c);
+  $('emptyPane').classList.add('hidden');
+  var pane=$('chatPane'); pane.classList.remove('hidden');
+  document.querySelector('.app').classList.add('in-chat');
+  $('chAvatar').textContent = initials(c.name);
+  $('chName').textContent = c.name; $('chPhone').textContent = c.phone;
+  $('chatLockChip').textContent = c.passHash ? 'Chat password: on' : 'Set chat password';
+  var locked = c.passHash && !c.unlocked;
+  $('lockedPane').classList.toggle('hidden', !locked);
+  $('messages').classList.toggle('hidden', locked);
+  $('composer').classList.toggle('hidden', locked);
+  renderMessages(); renderList();
+  if(!locked) $('msgInput').focus();
+}
+function closeChat(){ activeId=null; document.querySelector('.app').classList.remove('in-chat'); renderList(); }
+
+function renderMessages(){
+  var c = activeChat(); if(!c) return;
+  if(c.passHash && !c.unlocked) return;
+  var html = '<div class="day">Today · messages are end-to-end encrypted</div>';
+  if(!c.messages.length) html += '<p style="text-align:center;color:var(--muted);padding:18px;line-height:1.6">No messages yet.<br/>Say hello — it will be encrypted on this device before it is stored.</p>';
+  c.messages.forEach(function(m){
+    html += '<div class="msg '+m.from+'"><div>'+esc(m.plain)+'</div><div class="foot">'
+      + (m.timer? '<span>⏱ '+m.timer+'s</span>':'')
+      + '<span>'+nowTime(m.ts)+'</span>'
+      + (m.from==='me' ? '<span>'+(m.read?'✓✓ read':'✓ sent')+'</span><button class="del" title="Delete for both" onclick="deleteForBoth(\''+m.id+'\')">Delete for both</button>' : '')
+      + '</div></div>';
+  });
+  $('messages').innerHTML = html;
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+async function deleteForBoth(id){
+  var c=activeChat(); if(!c) return;
+  var enc = await encryptText(c.sharedKey, 'This message was deleted');
+  try{
+    await api('/api/messages/'+encodeURIComponent(id)+'/delete', {method:'POST', body:{cipher:enc.cipher, iv:enc.iv}});
+  }catch(e){ return; }
+  var m = c.messages.find(function(x){return x.id===id;});
+  if(m){ m.cipher=enc.cipher; m.iv=enc.iv; m.deleted=true; m.plain='This message was deleted'; }
+  renderMessages(); renderList();
+}
+async function sendMsg(e){
+  e.preventDefault();
+  var c=activeChat(); if(!c) return false;
+  var text=$('msgInput').value.trim(); if(!text) return false;
+  var timer=parseInt($('timerSel').value,10)||0;
+  $('msgInput').value='';
+  var enc = await encryptText(c.sharedKey, text);
+  var data;
+  try{
+    data = await api('/api/messages', {method:'POST', body:{to:c.phone, cipher:enc.cipher, iv:enc.iv, timer:timer}});
+  }catch(err){
+    $('msgInput').value = text;
+    alert('Could not send: ' + err.message);
+    return false;
+  }
+  var sm = data.message;
+  var m = {id:sm.id, from:'me', cipher:sm.cipher, iv:sm.iv, plain:text, timer:sm.timer||0, read:false, ts:sm.ts, deleted:false};
+  c.messages.push(m);
+  c.lastTs = sm.ts;
+  if(timer>0) scheduleExpiry(c, m);
+  renderMessages(); renderList();
+  return false;
+}
+
+/* ================= Live updates: WebSocket + 3s poll fallback ================= */
+function connectWS(){
+  if(!account || !account.token) return;
+  if(ws){ try{ws.close();}catch(e){} ws=null; }
+  var url = wsUrl();
+  if(!url) return;   // Tor on without a .onion address, or clearnet blocked: do not connect
+
+  try{ ws = new WebSocket(url); }catch(e){ scheduleWsRetry(); return; }
+  ws.onmessage = function(ev){ try{ handlePush(JSON.parse(ev.data)); }catch(e){} };
+  ws.onclose = function(){ ws=null; scheduleWsRetry(); };
+  ws.onerror = function(){ try{ if(ws) ws.close(); }catch(e){} };
+}
+function scheduleWsRetry(){
+  if(wsRetry || !account) return;
+  wsRetry = setTimeout(function(){ wsRetry=null; if(account && account.token) connectWS(); }, 5000);
+}
+async function handlePush(p){
+  if(p.type==='message' && p.message){
+    var m=p.message;
+    var peer = (m.from===account.phone) ? m.to : m.from;
+    var chat = chats.find(function(c){return c.phone===peer});
+    if(!chat){
+      await loadConversations();
+      chat = chats.find(function(c){return c.phone===peer});
+      if(!chat) return;
+    }
+    if(!chat.messages.some(function(x){return x.id===m.id;})){
+      var nm={id:m.id, from: m.from===account.phone?'me':'them', cipher:m.cipher, iv:m.iv, timer:m.timer||0, read:!!m.read, ts:m.ts, deleted:!!m.deleted};
+      await decryptInto(chat, nm);
+      chat.messages.push(nm);
+      chat.messages.sort(function(a,b){return a.ts-b.ts;});
+      chat.lastTs = Math.max(chat.lastTs||0, m.ts);
+      if(nm.timer>0) scheduleExpiry(chat, nm);
+      if(nm.from==='them'){
+        if(activeId===peer) markChatRead(chat);
+        else chat.unread++;
+      }
+    }
+    renderList();
+    if(activeId===peer) renderMessages();
+  } else if(p.type==='read' && p.id){
+    chats.forEach(function(c){ var m=c.messages.find(function(x){return x.id===p.id;}); if(m) m.read=true; });
+    renderList(); if(activeChat()) renderMessages();
+  } else if(p.type==='delete' && p.id){
+    chats.forEach(function(c){ var m=c.messages.find(function(x){return x.id===p.id;}); if(m){ m.cipher=p.cipher; m.iv=p.iv; m.deleted=true; m.plain='This message was deleted'; } });
+    renderList(); if(activeChat()) renderMessages();
+  }
+}
+function startPoll(){
+  stopPoll();
+  pollTimer = setInterval(function(){
+    if(!account || !account.token) return;
+    loadConversations().then(function(){
+      var c=activeChat();
+      if(c) renderMessages();
+    }).catch(function(){});
+  }, 3000);
+}
+function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer=null; } }
+
+/* ================= Modals ================= */
+function showSheet(html){ $('sheet').innerHTML = html + '<button class="btn btn-ghost" onclick="closeSheet()">Close</button>'; $('overlay').classList.remove('hidden'); }
+function closeSheet(){ if(typeof stopScan==='function') stopScan(); $('overlay').classList.add('hidden'); }
+$('overlay').addEventListener('click', function(e){ if(e.target.id==='overlay') closeSheet(); });
+
+var scanStream = null;
+function myInviteLink(){
+  return 'kchat://invite?u='+encodeURIComponent(account.phone)+'&n='+encodeURIComponent(account.name);
+}
+function copyText(t, btn){
+  function done(){ if(btn){ var o=btn.textContent; btn.textContent='Copied ✓'; setTimeout(function(){btn.textContent=o},1600); } }
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done).catch(function(){ fallback(); }); } else fallback();
+  function fallback(){ var ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); try{document.execCommand('copy'); done();}catch(e){} document.body.removeChild(ta); }
+}
+function openMyInvite(){
+  if(!account) return;
+  var link = myInviteLink();
+  showSheet('<h3>My invite</h3><p>Let a friend scan this QR code or open your invite link to start an encrypted chat with you — no need to type your number.</p>'
+    +'<div class="qr-wrap"><div id="qrBox" aria-label="Your Kchat invite QR code"></div></div>'
+    +'<div class="invite-link mono" id="myInviteLinkText">'+esc(link)+'</div>'
+    +'<div class="btn-row"><button class="btn btn-primary" onclick="copyText(myInviteLink(), this)">Copy invite link</button>'
+    +'<button class="btn btn-ghost" onclick="copyText(account.phone, this)">Copy my number</button></div>'
+    +'<p style="margin-top:14px">'+esc(account.name)+' · '+esc(account.phone)+'</p>');
+  setTimeout(function(){
+    var box=$('qrBox'); if(!box) return;
+    if(window.QRCode){ box.innerHTML=''; new QRCode(box,{text:link,width:200,height:200,correctLevel:QRCode.CorrectLevel.M}); }
+    else { box.innerHTML='<p style="color:#5c6f68;text-align:center;line-height:1.5">QR could not load.<br/>Share the invite link below instead.</p>'; }
+  },30);
+}
+function parseInvite(text){
+  text=(text||'').trim(); if(!text) return null;
+  var phone=null, name='';
+  var m=text.match(/[?&]u=([^&\s]+)/);
+  if(m){ try{ phone=decodeURIComponent(m[1]); }catch(e){ phone=m[1]; } }
+  var mn=text.match(/[?&]n=([^&\s]+)/);
+  if(mn){ try{ name=decodeURIComponent(mn[1].replace(/\+/g,' ')); }catch(e){} }
+  if(!phone){ var pm=text.replace(/kchat:\/\/invite/gi,'').match(/\+?\d[\d\s\-()]{6,}\d/); if(pm) phone=pm[0]; }
+  if(!phone) return null;
+  phone=normPhone(phone);
+  if(!/^\+?\d{7,15}$/.test(phone)) return null;
+  return {phone:phone, name:name};
+}
+async function openInviteChat(phone, name){
+  if(phone===account.phone){ errBox('nErr','That is your own invite. Send it to a friend so they can message you.'); return; }
+  var lk;
+  try{ lk = await api('/api/lookup?phone='+encodeURIComponent(phone)); }
+  catch(e){ errBox('nErr','No Kchat account with that number on this server. Ask them to create an account first.'); return; }
+  var existing = chats.find(function(c){return c.phone===phone});
+  stopScan(); closeSheet();
+  if(existing){ openChat(existing.phone); return; }
+  var c = await getOrCreateChat(phone, lk.name || name || phone, lk.publicKey);
+  renderList(); openChat(c.phone);
+}
+function openInviteLink(){
+  errBox('nErr','');
+  var parsed = parseInvite($('nInvite').value);
+  if(!parsed) return errBox('nErr','That invite link does not look right. Paste the full kchat:// invite link or scan the QR code instead.');
+  openInviteChat(parsed.phone, parsed.name);
+}
+async function startScan(){
+  errBox('nErr','');
+  var wrap=$('scanWrap'); wrap.classList.remove('hidden');
+  var video=$('scanVideo');
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ errBox('nErr','Camera is not available here. Paste the invite link instead.'); return; }
+  try{
+    scanStream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    video.srcObject = scanStream; await video.play();
+  }catch(e){ errBox('nErr','Camera permission was not given. Paste the invite link instead.'); return; }
+  if(!('BarcodeDetector' in window)){ errBox('nErr','QR scanning is not supported in this browser. Paste the invite link instead.'); return; }
+  var detector = new BarcodeDetector({formats:['qr_code']});
+  var tick = async function(){
+    if(!scanStream) return;
+    try{
+      var codes = await detector.detect(video);
+      if(codes && codes.length){
+        var parsed = parseInvite(codes[0].rawValue||'');
+        if(parsed){ openInviteChat(parsed.phone, parsed.name); return; }
+      }
+    }catch(e){}
+    if(scanStream) setTimeout(tick, 350);
+  };
+  tick();
+}
+function stopScan(){
+  if(scanStream){ scanStream.getTracks().forEach(function(t){t.stop()}); scanStream=null; }
+}
+function openNewChat(){
+  showSheet('<h3>New chat</h3><p>Enter the phone number of the person you want to message.</p>'
+    +'<label>Phone number</label><input id="nPhone" type="tel" inputmode="tel" placeholder="+91 …"/>'
+    +'<label>Their name (as you know them)</label><input id="nName" type="text" placeholder="e.g. Priya"/>'
+    +'<button class="btn btn-primary" onclick="createChat()">Start encrypted chat</button>'
+    +'<div class="divider">or use an invite</div>'
+    +'<label>Invite link</label><input id="nInvite" type="text" placeholder="Paste a kchat:// invite link"/>'
+    +'<div class="btn-row"><button class="btn btn-primary" onclick="openInviteLink()">Open invite</button>'
+    +'<button class="btn btn-ghost" onclick="startScan()">Scan QR code</button></div>'
+    +'<div id="scanWrap" class="hidden"><video id="scanVideo" playsinline muted></video><p>Point the camera at your friend\'s Kchat QR code.</p></div>'
+    +'<div id="nErr"></div>');
+  setTimeout(function(){$('nPhone').focus()},50);
+}
+async function createChat(){
+  errBox('nErr','');
+  var phone=normPhone($('nPhone').value), name=$('nName').value.trim();
+  if(!/^\+?\d{7,15}$/.test(phone)) return errBox('nErr','Enter a valid phone number.');
+  if(phone===account.phone) return errBox('nErr','That is your own number.');
+  var lk;
+  try{ lk = await api('/api/lookup?phone='+encodeURIComponent(phone)); }
+  catch(e){ return errBox('nErr','No Kchat account with that number on this server. Ask them to create an account first.'); }
+  if(!name) name = lk.name || phone;
+  var existing = chats.find(function(c){return c.phone===phone});
+  if(existing){ closeSheet(); openChat(existing.phone); return; }
+  var c = await getOrCreateChat(phone, name, lk.publicKey);
+  closeSheet(); renderList(); openChat(c.phone);
+}
+function openSafety(){
+  var c=activeChat(); if(!c) return;
+  showSheet('<h3>Safety number</h3><p>Compare this number with the one on the other person\'s phone. If it matches on both phones, your conversation is protected end to end.</p>'
+    +'<div class="safety mono">'+esc(c.safety)+'</div>'
+    +'<p style="margin-top:12px">Chat with <b>'+esc(c.name)+'</b> · '+esc(c.phone)+'</p>');
+}
+async function openProof(){
+  var c=activeChat(); if(!c) return;
+  var last=null; for(var i=c.messages.length-1;i>=0;i--){ last=c.messages[i]; break; }
+  if(!last){ showSheet('<h3>Encryption proof</h3><p>Send a message first — then this panel shows the exact ciphertext that is stored for it.</p>'); return; }
+  var check;
+  try{ check = await decryptText(c.sharedKey, last.cipher, last.iv); }
+  catch(e){ check = '⚠️ Could not decrypt — the encryption key changed.'; }
+  showSheet('<h3>Encryption proof</h3><p>Messages are encrypted with <b>AES-256-GCM</b>. Only this ciphertext is stored — the readable text appears only after decryption with the chat key.</p>'
+    +'<p style="margin-bottom:6px"><b>Stored ciphertext for your last message:</b></p><div class="cipher mono">'+esc(last.cipher)+'</div>'
+    +'<p style="margin-top:12px">Decrypted: <b>'+esc(check)+'</b> ✓</p>');
+}
+function openChatSettings(){
+  var c=activeChat(); if(!c) return;
+  showSheet('<h3>Chat settings — '+esc(c.name)+'</h3>'
+    +'<p>'+esc(c.phone)+'</p>'
+    +'<button class="btn btn-primary" onclick="closeSheet();openChatPassword()">'+(c.passHash?'Change / remove chat password':'Set a password for this chat')+'</button>'
+    +'<button class="btn btn-ghost" onclick="closeSheet();openSafety()">View safety number</button>'
+    +'<button class="btn btn-ghost" onclick="removeChat()">Remove this chat from my list</button>');
+}
+function removeChat(){
+  var c=activeChat(); if(!c) return;
+  hideChat(c.phone);
+  closeSheet(); closeChat();
+  chats = chats.filter(function(x){return x.phone!==c.phone;});
+  renderList();
+}
+function openChatPassword(){
+  var c=activeChat(); if(!c) return;
+  showSheet('<h3>'+(c.passHash?'Chat password':'Protect this chat with a password')+'</h3>'
+    +'<p>While a chat password is on, this chat stays hidden in your chat list until the password is typed.</p>'
+    +(c.passHash?'<label>Current chat password</label><input id="cpOld" type="password" placeholder="Current password"/>':'')
+    +'<label>New chat password (leave blank to remove)</label><input id="cpNew" type="password" placeholder="At least 6 characters"/>'
+    +'<div id="cpErr"></div>'
+    +'<button class="btn btn-primary" onclick="saveChatPassword()">Save</button>');
+}
+async function saveChatPassword(){
+  var c=activeChat(); if(!c) return; errBox('cpErr','');
+  if(c.passHash){
+    if(await sha256($('cpOld').value) !== c.passHash) return errBox('cpErr','Current chat password is wrong.');
+  }
+  var np = $('cpNew').value;
+  if(np && np.length<6) return errBox('cpErr','Use at least 6 characters for a chat password.');
+  c.passHash = np ? await sha256(np) : null;
+  c.unlocked = true;
+  try{
+    if(c.passHash) localStorage.setItem(chatPassKey(c.phone), c.passHash);
+    else localStorage.removeItem(chatPassKey(c.phone));
+  }catch(e){}
+  $('chatLockChip').textContent = c.passHash ? 'Chat password: on' : 'Set chat password';
+  closeSheet(); renderList();
+}
+async function unlockChat(){
+  var c=activeChat(); if(!c) return; errBox('unlockErr','');
+  if(await sha256($('unlockChatPass').value) !== c.passHash) return errBox('unlockErr','Wrong chat password — this chat stays hidden.'), undefined;
+  c.unlocked = true; $('unlockChatPass').value='';
+  openChat(c.phone);
+}
+
+/* Re-lock protected chats when leaving them */
+var _close = closeChat;
+closeChat = function(){ var c=activeChat(); if(c && c.passHash) c.unlocked=false; _close(); };
+
+/* ================= Init ================= */
+(function init(){
+  syncTorFields();
+  updateTorPill();
+  try{ window.addEventListener('kchattor', updateTorPill); }catch(e){}
+  var sess = null;
+  try{ sess = JSON.parse(localStorage.getItem('kchat_session')||'null'); }catch(e){}
+  if(sess && sess.phone){
+    account = {name:sess.name, phone:sess.phone, token:sess.token, keyPair:null};
+    $('authView').classList.add('hidden');
+    $('lockView').classList.remove('hidden');
+    $('lockWho').textContent = 'Locked for ' + sess.name + ' (' + sess.phone + '). Enter your password to unlock your keys and chats.';
+  }
+})();
+
+</script>
+</body>
+</html>

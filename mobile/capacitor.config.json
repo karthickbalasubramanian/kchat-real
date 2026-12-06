@@ -1,0 +1,12 @@
+{
+  "appId": "com.karthick.kchat",
+  "appName": "Kchat",
+  "webDir": "www",
+  "backgroundColor": "#0b3d36",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
