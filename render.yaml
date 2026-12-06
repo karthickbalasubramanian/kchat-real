@@ -1,3 +1,14 @@
+# Kchat real server — Render blueprint.
+#
+# Free Postgres note (verified Dec 2026 from Render's docs and several
+# independent write-ups): a free Render PostgreSQL instance is deleted
+# permanently 90 days after creation, WITH ALL ITS DATA. It is a trial,
+# not permanent storage — Render itself says "do not use free instances
+# for production". Before day 90, either upgrade the database to the
+# paid plan (from $7/mo) or pg_dump the data and move it to a new
+# instance (a new free one, or a non-expiring free tier such as
+# Supabase's 500 MB free tier). Do not let the 90-day date pass
+# unnoticed: all accounts and messages are lost when it expires.
 services:
   - type: web
     name: kchat-real
@@ -10,3 +21,18 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Postgres connection string, injected from the database below.
+      # The server uses it when set; without it, it falls back to the
+      # local data.json file (local dev only — wiped on Render restarts).
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kchat-db
+          property: connectionString
+
+databases:
+  - name: kchat-db
+    plan: free
+    databaseName: kchat
+    user: kchat
+    # Free plan: 256 MB, expires (deleted with all data) after 90 days.
+    # See the note at the top of this file before relying on it.

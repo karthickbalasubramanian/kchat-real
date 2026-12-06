@@ -79,6 +79,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand2)}
 .newchat-btn{background:var(--brand);color:#fff;border-radius:12px;font-weight:800;width:100%}
 .sec-label{padding:10px 16px 4px;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:800}
 .chat-list{overflow:auto;padding:4px 8px 16px}
+.sidebar-foot{margin-top:auto;padding:12px 16px 16px;border-top:1px solid var(--line)}
+.danger-link{background:none;border:0;color:#b3261e;font-size:13px;font-weight:700;padding:6px 0;text-align:left;text-decoration:underline;min-height:0}
+@media(prefers-color-scheme:dark){.danger-link{color:#f28b82}}
 .chat-row{width:100%;display:flex;gap:12px;text-align:left;background:transparent;border-radius:14px;padding:11px 10px;align-items:center}
 .chat-row:hover,.chat-row.active{background:var(--surface2)}
 .avatar{width:48px;height:48px;flex:0 0 48px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:var(--brand2)}
@@ -206,7 +209,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand2)}
         <input id="serverUrl" type="text" inputmode="url" value="" onchange="setServerUrl(this.value)"/>
         <div class="hint">Your Kchat server address. Saved on this device — change it here any time before you log in.</div>
         <div class="tor-box">
-          <label class="check-row" style="margin:0 0 10px"><input id="torMode" type="checkbox" checked onchange="setTorMode(this.checked)"/> <span>Route through Tor (default, on)</span></label>
+          <label class="check-row" style="margin:0 0 10px"><input id="torMode" type="checkbox" onchange="setTorMode(this.checked)"/> <span>Route through Tor (off by default — turn on for .onion)</span></label>
           <label for="onionAddress" style="margin:0 0 6px">Onion address</label>
           <input id="onionAddress" type="text" inputmode="url" placeholder="http://&lt;your-onion-address&gt;.onion" onchange="setOnionAddress(this.value)"/>
           <label class="check-row" style="margin:12px 0 0"><input id="allowLocalTest" type="checkbox" onchange="setAllowLocalTest(this.checked)"/> <span>Allow local test server (clearnet, no Tor) — testing only</span></label>
@@ -240,6 +243,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand2)}
       <div class="chat-list" id="chatList"></div>
       <div class="sec-label">Try a demo chat</div>
       <div class="chat-list" id="demoList" style="flex:0 1 auto"></div>
+      <div class="sidebar-foot"><button class="danger-link" onclick="askDeleteAccount()">Delete my account</button></div>
     </aside>
 
     <section class="mainpane" id="mainPane">
@@ -310,9 +314,11 @@ var pendingSignup = null;    // {signupId,name,phone,pass,code}
 var newDeviceNote = false;
 var ws = null, wsRetry = null, pollTimer = null;
 
-/* Local test server only. It is NEVER the default while Tor mode is on:
-   with Tor on, getServerUrl() returns only the configured .onion address. */
-var DEFAULT_SERVER_URL = 'http://127.0.0.1:3000';
+/* RELEASE BUILD (v2.1): the default server is the live Render server.
+   Tor is OFF by default in the store build — the onion service is not
+   published yet, so Tor-on would refuse to connect. Tor stays available
+   as an in-app option: turn it on and enter the .onion address. */
+var DEFAULT_SERVER_URL = 'https://kchat-real.onrender.com';
 /* The Kchat onion service address (v3 keypair generated 2026-12-06, see
    ../tor/TOR-TEST-REPORT.md). It is the default onion address, so Tor mode
    is configured out of the box. The service is NOT published yet (Tor could
@@ -361,11 +367,13 @@ async function importPeerPub(jwk){
 }
 
 /* ================= Server URL + Tor =================
-   Tor mode is ON by default. While it is on, the client connects ONLY to
-   a .onion address (taken from the Onion address field) and never falls
-   back to clearnet. The local-test escape hatch only works when Tor mode
-   is OFF. Settings persist in localStorage: kchat_tor_mode,
-   kchat_onion_address, kchat_allow_local_test. */
+   RELEASE BUILD: Tor mode is OFF by default. While it is on, the client
+   connects ONLY to a .onion address (taken from the Onion address field)
+   and never falls back to clearnet. While it is off, an https:// server
+   URL is allowed directly; plain http:// is allowed only for localhost
+   with "Allow local test server" checked. Settings persist in
+   localStorage: kchat_tor_mode, kchat_onion_address,
+   kchat_allow_local_test. */
 function isOnionUrl(u){
   u = (u||'').trim();
   if(!u) return false;
@@ -373,8 +381,8 @@ function isOnionUrl(u){
   catch(e){ return /^[a-z0-9-]+\.onion(:\d+)?(\/|$)/i.test(u.replace(/^https?:\/\//i,'')); }
 }
 function getTorMode(){
-  try{ var v = localStorage.getItem('kchat_tor_mode'); return v === null ? true : v === '1'; }
-  catch(e){ return true; }
+  try{ var v = localStorage.getItem('kchat_tor_mode'); return v === null ? false : v === '1'; }
+  catch(e){ return false; }
 }
 function getOnionAddress(){
   try{
@@ -404,8 +412,10 @@ function torCheck(){
     return {ok:true, url:u, message:''};
   }
   if(!u) return {ok:false, url:'', message:'Enter a server URL.'};
-  if(!isOnionUrl(u) && !getAllowLocalTest()) return {ok:false, url:'', message:CLEARNET_BLOCKED_ERROR};
-  return {ok:true, url:u, message:''};
+  if(isOnionUrl(u)) return {ok:true, url:u, message:''};
+  if(/^https:\/\//i.test(u)) return {ok:true, url:u, message:''};
+  if(getAllowLocalTest() && /^(http:\/\/)?(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u)) return {ok:true, url:u, message:''};
+  return {ok:false, url:'', message:CLEARNET_BLOCKED_ERROR};
 }
 function setServerUrl(u){
   u = (u||'').trim().replace(/\/+$/,'');
@@ -655,6 +665,35 @@ function onSignedOut(){
   $('appView').classList.add('hidden'); $('lockView').classList.add('hidden'); $('authView').classList.remove('hidden');
   switchTab('login');
   errBox('loginErr','Your session ended. Please log in again.');
+}
+/* ================= Delete my account =================
+   Confirm step only — no password re-entry. Deletes the account, its
+   sessions and all its messages on the server, then wipes the local
+   vault/keys and returns to the signup screen. */
+function askDeleteAccount(){
+  if(!account) return;
+  showSheet('<h3 style="margin:0 0 8px">Delete my account?</h3>'
+    +'<p style="color:var(--muted);line-height:1.55;margin:0 0 6px">This permanently deletes your Kchat account, all your messages on the server, and your encryption keys on this device. Your chats cannot be recovered.</p>'
+    +'<p style="color:var(--muted);line-height:1.55;margin:0">Signed in as <b style="color:var(--ink)">'+esc(account.name)+' · '+esc(account.phone)+'</b>.</p>'
+    +'<div id="delAccErr"></div>'
+    +'<button class="btn btn-primary" style="background:#b3261e" onclick="deleteMyAccount(this)">Yes, delete my account</button>');
+}
+async function deleteMyAccount(btn){
+  if(!account) return;
+  if(btn){ btn.disabled=true; btn.textContent='Deleting…'; }
+  var phone = account.phone;
+  try{ await api('/api/account', {method:'DELETE'}); }
+  catch(err){ errBox('delAccErr', err.message); if(btn){ btn.disabled=false; btn.textContent='Yes, delete my account'; } return; }
+  // Server copy is gone. Wipe everything local, then back to signup.
+  closeSheet();
+  stopPoll();
+  if(ws){ try{ws.close();}catch(e){} ws=null; }
+  try{ localStorage.removeItem(vaultKey(phone)); }catch(e){}
+  try{ localStorage.removeItem('kchat_chatpass_' + phone); }catch(e){}
+  account=null; chats=[]; activeId=null;
+  clearSession();
+  $('appView').classList.add('hidden'); $('lockView').classList.add('hidden'); $('authView').classList.remove('hidden');
+  switchTab('create');
 }
 function showNewDeviceNote(){
   if($('newDeviceNote')) return;

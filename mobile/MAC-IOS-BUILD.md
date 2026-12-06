@@ -1,7 +1,9 @@
-# Kchat — iPhone build on a Mac (real client, v2.0)
+# Kchat — iPhone RELEASE build on a Mac (real client, v2.1, build 4)
 
+Variant: **iOS release project, v2.1 (MARKETING_VERSION 2.1, CURRENT_PROJECT_VERSION 4)**.
 The iPhone app **cannot be built on the Linux VM** (no macOS, no Xcode, no
-Apple signing). **No IPA has been built.** This guide builds it on
+Apple signing). **No IPA has been built here. No TestFlight build exists.
+Nothing has been submitted to the App Store.** This guide builds it on
 Karthick's Mac from the project in this folder
 (`workspace/kchat-real/mobile/`).
 
@@ -9,22 +11,42 @@ Karthick's Mac from the project in this folder
 
 - This app wraps the **real Kchat client**: phone + password signup/login,
   end-to-end encryption (ECDH P-256 + AES-256-GCM), QR / `kchat://invite`
-  links, wired to a shared server.
-- The iOS project is in sync with the real client:
+  links, wired to a shared server. No demo chats, no analytics, no tracking.
+- The iOS project is in sync with the real client v2.1:
   `ios/App/App/public/index.html` is byte-identical to
-  `../client/index.html` (md5 `f64331682473016a4d9a6307d2d1e3ec`), version
-  2.0 (MARKETING_VERSION 2.0, CURRENT_PROJECT_VERSION 2).
-- An installable IPA for another iPhone needs a Mac **and** an Apple
-  Developer account (paid, US$99/year) for signing. Without a paid account
-  you can still run it on your own iPhone from Xcode (free personal team,
-  7-day signing).
-- **Server URL:** on the auth screen there is a Server URL field, default
-  `http://127.0.0.1:3000` — the local test URL, which will **not** work on
-  a phone. Change it in the app to your deployed server's public URL.
-  **Two phones can only message each other when both point at the SAME
-  deployed server.** No hosted server exists yet, so cross-phone messaging
-  does not work until one is deployed (see `../server/` and
-  `../render.yaml`).
+  `../client/index.html` (md5 `93f2bf8732b6bd3be3d55aef63470197`).
+  Xcode project version is now 2.1 / build 4 (was 2.0 / build 2).
+- **Server URL — LIVE:** the server is deployed on Render at
+  `https://kchat-real.onrender.com` (free plan). The release client
+  defaults to that URL. **Two phones can only message each other when
+  both point at the SAME deployed server.** Render free tier sleeps
+  after inactivity — first request can take ~50 seconds to wake.
+- **Tor — OFF by default in the store build:** the release client
+  defaults Tor off, with Tor as an in-app option. The onion service is
+  NOT published yet, so Tor-on would refuse to connect. Tor routing is
+  UNTESTED end-to-end (no device, no published onion). See `TOR-ANDROID.md`
+  and `../tor/`. Do not claim Tor works in the store listing.
+- **Persistence — BLOCKER, see ../../kchat-release/RELEASE-CHECKLIST.md:**
+  the live Render server still stores data in a JSON file with no
+  persistent disk, so a Render restart wipes accounts/messages (verified
+  2026-12-06: health went from 2 accounts / 2 messages to 0 / 0).
+  A Postgres migration is in progress; do NOT submit to the App Store
+  until the server is migrated and restart-survival is proven on Render.
+
+## Release changes already made in this project
+
+- `MARKETING_VERSION = 2.1`, `CURRENT_PROJECT_VERSION = 4` (Debug + Release).
+- `Info.plist`: `ITSAppUsesNonExemptEncryption = false` — see
+  "Export compliance" below. This is NOT legal advice; confirm it in
+  App Store Connect before submission.
+- `ios/App/App/PrivacyInfo.xcprivacy` (new): NSPrivacyTracking = false,
+  no tracking domains, collected data = phone number, name, and
+  ciphertext user content, all for App Functionality only. **In Xcode,
+  add this file to the App target** (drag it into the project, tick the
+  App target, and confirm it is bundled) — it was not verified in Xcode
+  here, because there is no Mac/Xcode on this VM.
+- Client defaults: Server URL `https://kchat-real.onrender.com`,
+  Tor off by default, Tor toggle still in the app.
 
 ## Prereqs on the Mac
 
@@ -33,8 +55,11 @@ Karthick's Mac from the project in this folder
 - Node.js 22+ and npm (for `npx cap sync` if you change the web files).
 - This folder copied to the Mac (whole `kchat-real/mobile/` directory).
 - Apple ID signed in to Xcode (Xcode → Settings → Accounts).
+- Apple Developer Program membership ($99/year) — required for
+  TestFlight and for App Store submission. A free personal team only
+  runs the app on your own iPhone (7-day signing).
 
-## Steps
+## Steps — run on your own iPhone first
 
 1. Open the project in Xcode:
    ```
@@ -42,41 +67,61 @@ Karthick's Mac from the project in this folder
    ```
 2. In Xcode, select the **App** target → **Signing & Capabilities**.
    - Tick **Automatically manage signing**.
-   - Team: pick your Apple ID team. (Free personal team works for your own
-     iPhone; a paid Developer Program team is needed for TestFlight /
-     other people's iPhones.)
+   - Team: pick your Apple ID team.
    - Bundle Identifier stays `com.karthick.kchat`. If Xcode says it is
      taken, change it to something unique (e.g. `com.karthick.kchat2`) —
      but then it is a different app identity, so use the same ID on
      Android if you want them to match.
-3. Plug in your iPhone (or pick a simulator). Select it as the run
+3. Confirm the privacy manifest is in the App target (see above).
+4. Plug in your iPhone (or pick a simulator). Select it as the run
    destination at the top of the Xcode window.
-4. Press **Run** (▶) or Product → Run. Xcode builds, signs, installs and
+5. Press **Run** (▶) or Product → Run. Xcode builds, signs, installs and
    launches Kchat on the phone.
    - First run on a real iPhone: the phone asks you to trust the developer
      (Settings → General → VPN & Device Management → trust your Apple ID).
-5. In the app, set the **Server URL** to your deployed server before
-   signing up.
+6. In the app, check the Server URL is
+   `https://kchat-real.onrender.com` and Tor is OFF, then sign up.
+   Test a real message to a second phone on the same server URL.
 
-## Sharing it with someone else (TestFlight)
+## Steps — TestFlight / App Store (only after the persistence fix)
 
-1. You need a paid Apple Developer Program membership.
-2. In Xcode: Product → Archive, then Distribute App → App Store Connect →
-   TestFlight.
-3. Add the other person as a tester in App Store Connect; they install
+1. You need a paid Apple Developer Program membership ($99/year).
+2. In Xcode: Product → Archive (Release scheme), then Distribute App →
+   App Store Connect → TestFlight.
+3. In App Store Connect, fill in the App Privacy answers from
+   `../../kchat-release/PRIVACY-POLICY.md` (Data Safety / App Privacy
+   section), the store listing text from
+   `../../kchat-release/STORE-LISTINGS.md`, and confirm the encryption
+   declaration.
+4. Add the other person as a tester in App Store Connect; they install
    TestFlight and then Kchat. Same limit applies: both phones must point
    at the same deployed server, or they cannot message each other.
 
+## Export compliance
+
+Kchat's encryption is standard platform crypto (WebCrypto ECDH P-256 +
+AES-256-GCM) used for authentication and for protecting user data in
+transit and at rest. The Info.plist declaration
+(`ITSAppUsesNonExemptEncryption = false`) relies on that exemption.
+This is NOT legal advice. Before submission, the user must confirm the
+declaration in App Store Connect, and be ready to provide documentation
+if Apple asks. If Apple treats E2EE messaging as non-exempt, the
+declaration must be changed and an Encryption Registration (ERN) may
+be required — that is a user-only step, not done here.
+
 ## If you change the web client
 
-1. Replace `www/index.html` with the new client.
+1. Replace `www/index.html` with the new client (keep the release
+   defaults: Render URL, Tor off by default).
 2. Run `npx cap sync` in `kchat-real/mobile/` (updates
    `ios/App/App/public/` and `android/app/src/main/assets/public/`).
-3. Rebuild in Xcode. The Android APK must be rebuilt separately (see
-   `ANDROID-BUILD-NOTES.md`).
+3. Rebuild in Xcode. The Android release build must be rebuilt
+   separately (see `ANDROID-BUILD-NOTES.md`).
 
 ## Do not
 
 - Do not claim an IPA was built on the Linux VM — it was not and cannot be.
-- Do not submit this to the App Store as a finished messenger: it is a
-  debug build and there is no hosted server yet.
+- Do not submit this to the App Store until the persistence blocker is
+  fixed and proven on Render (see the release checklist).
+- Do not claim Tor works end-to-end — it is untested and the onion
+  service is not published.

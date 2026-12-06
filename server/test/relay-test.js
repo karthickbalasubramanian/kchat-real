@@ -5,6 +5,8 @@
  * read receipt, delete-for-both, self-destruct, wrong-password rejection,
  * and proves the server never holds plaintext (checks data.json).
  * Run: node test/relay-test.js   (server must be running on PORT, default 3000)
+ * With DATABASE_URL set it also verifies the Postgres tables hold no
+ * plaintext; without it, it checks the local data.json file instead.
  */
 'use strict';
 const WebSocket = require('ws');
@@ -147,9 +149,40 @@ async function signup(phone, name, password) {
   check('self-destruct message expired from server', !afterSD.json.messages.find(m => m.id === sd.json.message.id));
 
   // Server never holds plaintext
-  const raw = fs.readFileSync(path.join(__dirname, '..', 'data.json'), 'utf8');
-  check('server data file contains no plaintext', !raw.includes(plainAB) && !raw.includes(plainBA) && !raw.includes('Password123'));
-  check('server data file contains no plain password hash leak of plaintext', !raw.includes('Password123'));
+  if (process.env.DATABASE_URL) {
+    // Postgres mode: scan the tables directly for any plaintext leak.
+    const { Client } = require('pg');
+    const pg = new Client({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === 'false' ? false : { rejectUnauthorized: false } });
+    await pg.connect();
+    const dump = await pg.query(`SELECT
+      (SELECT string_agg(cipher || iv, ' ') FROM messages) AS c,
+      (SELECT string_agg(phone || name, ' ') FROM accounts) AS a,
+      (SELECT string_agg(pass_hash, ' ') FROM accounts) AS h`);
+    await pg.end();
+    const all = Object.values(dump.rows[0]).join(' ');
+    check('server database contains no plaintext', !all.includes(plainAB) && !all.includes(plainBA) && !all.includes('Password123'));
+    check('server database contains no plain password hash leak of plaintext', !all.includes('Password123'));
+  } else {
+    const raw = fs.readFileSync(path.join(__dirname, '..', 'data.json'), 'utf8');
+    check('server data file contains no plaintext', !raw.includes(plainAB) && !raw.includes(plainBA) && !raw.includes('Password123'));
+    check('server data file contains no plain password hash leak of plaintext', !raw.includes('Password123'));
+  }
+
+  // Delete-my-account: fresh account C, one message, then delete
+  const phoneC = '+9190002' + suffix;
+  const C = await signup(phoneC, 'Test C', 'Password123');
+  check('C signup + verify', !!C.token);
+  const encAC = await encrypt(keyAB, 'hello C');
+  const sentC = await api('/api/messages', { to: phoneC, cipher: encAC.cipher, iv: encAC.iv, timer: 0 }, A.token);
+  check('A sends to C before delete', sentC.status === 200);
+  const delRes = await fetch(BASE + '/api/account', { method: 'DELETE', headers: { Authorization: 'Bearer ' + C.token } });
+  check('C deletes own account', delRes.status === 200);
+  const loginC = await api('/api/login', { phone: phoneC, password: 'Password123' });
+  check('deleted account cannot log in', loginC.status === 404);
+  const lookC = await get('/api/lookup?phone=' + encodeURIComponent(phoneC), A.token);
+  check('deleted account no longer listed', lookC.status === 404);
+  const inboxAfterDel = await get('/api/messages?peer=' + encodeURIComponent(phoneC), A.token);
+  check('messages to deleted account are gone', inboxAfterDel.status === 200 && inboxAfterDel.json.messages.length === 0);
 
   wsB.close();
   console.log(`\nResult: ${passed} passed, ${failed} failed`);
