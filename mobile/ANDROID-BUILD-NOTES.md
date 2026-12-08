@@ -11,19 +11,12 @@ v2.1 (versionCode 3).
   `workspace/kchat-real/client/index.html` (62,051 bytes). Verified by
   extracting `assets/public/index.html` from the built APK — not just from
   the sync output.
-- **v2.1 changes:** default onion address
-  (`http://fiqd7znkxasptnjwdzris23rclgwchduebznqo7ohvwnkuom7v4i2fad.onion`)
-  in the client; native Orbot integration in `MainActivity.java` (Orbot
-  detection, START broadcast, STATUS receiver, WebView proxy
-  127.0.0.1:8118 via AndroidX ProxyController, `window.KchatTor` injection);
-  `<queries>` for `org.torproject.android` in the manifest;
-  `androidx.webkit:webkit` added to the app module (Capacitor only exposes
-  it as a runtime dependency). Verified in the built dex: Orbot package (5),
-  START + STATUS intent actions (1 each), `127.0.0.1` (3), `8118` (2),
-  `KchatTor` (3), `ProxyController` (10); `aapt` confirms versionCode='3'
-  versionName='2.1' and the `INTERNET` permission, plus the `<queries>`
-  package entry. Tor routing on a real phone was NOT tested (no device) and
-  the onion service is NOT published yet — see `TOR-ANDROID.md`.
+- **v2.1 changes (SUPERSEDED in v2.2 — Tor removed 2026-12-08):** the
+  v2.1 build had a default onion address and native Orbot integration in
+  `MainActivity.java`. All of it was deleted in v2.2: no Orbot, no .onion,
+  no WebView proxy. The v2.2 replacement is a free-VPN handoff to
+  Cloudflare WARP (see `VPN-ANDROID.md` and
+  `../SECURITY-REMEDIATION-2026-12-08.md`).
 
 Previous build (v2.0, 2026-12-06 07:38 UTC / 13:08 IST):
 

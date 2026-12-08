@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- K-11: FileProvider paths, narrowed. No external-path entry: only the
+     app-specific exports subdirectories below can be shared, so a granted
+     URI can never address the whole shared-storage tree or the cache root.
+     Unique filenames per share are the caller's (client's) job. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="kchat_exports" path="exports/" />
+    <cache-path name="kchat_export_cache" path="exports/" />
+</paths>

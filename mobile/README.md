@@ -1,23 +1,21 @@
-# Kchat — real Android app (v2.1)
+# Kchat — real Android app (v2.2)
 
 This is the **real Kchat** — not the demo. It wraps the real client
-(`../client/index.html`): phone + password signup/login, end-to-end
+(`../client/index.html`): username + password signup/login, end-to-end
 encryption (ECDH P-256 + AES-256-GCM), and QR / `kchat://invite` links,
 all wired to a **shared server**.
 
-## Tor (Orbot) — new in v2.1
+## Free VPN (Cloudflare WARP) — replaces Tor in v2.2
 
-Tor is **on by default** and the client connects **only** to a `.onion`
-address — no clearnet fallback. The default onion address is
-`http://fiqd7znkxasptnjwdzris23rclgwchduebznqo7ohvwnkuom7v4i2fad.onion`
-(pre-filled in the app). Tor routing on the phone comes from the separate
-**Orbot** app, which the Kchat app starts and points its WebView at
-(`127.0.0.1:8118`). **Orbot is not bundled — install it from F-Droid /
-Play Store first**, or the app shows "Tor: Orbot missing" and refuses to
-connect. Full details, install steps and honest limits:
-**[`TOR-ANDROID.md`](TOR-ANDROID.md)** — including that the onion service
-is **not published yet**, so the app will refuse to connect until the
-server runs Tor on a direct-internet host.
+Tor / Orbot were removed entirely on 2026-12-08. The app connects
+directly over HTTPS to the canonical server
+(`https://kchat-real.onrender.com`). The default free VPN is Cloudflare
+WARP, free with no account and no data limit, in the separate 1.1.1.1
+app — Kchat hands off to it (status check + open/install from the app,
+see [`VPN-ANDROID.md`](VPN-ANDROID.md)). WARP auto-routes through the
+nearest Cloudflare edge; it cannot pick a different country. Without a
+VPN your IP is visible to the server and your network — messages stay
+end-to-end encrypted either way.
 
 ## The APK
 
@@ -48,7 +46,7 @@ The app talks to a shared server whose address you set in the app:
 ## Honest limit
 
 **Two phones can only message each other when both point at the SAME
-deployed server.** There is no hosted Kchat server yet, so cross-phone
+deployed server.** There is no hosted Kchat server yet, so cross-device
 messaging does not work from this APK today. Do not claim otherwise.
 What this APK does give you: the real client on a phone, ready to connect
 the moment a server URL exists.
@@ -59,7 +57,7 @@ the moment a server URL exists.
 2. On the phone, tap the file and allow **Install from unknown sources**
    when asked. Or from a computer: `adb install app-debug.apk`.
 3. Open **Kchat**, set the **Server URL** to your deployed server, then
-   sign up with a phone number + password.
+   sign up with a username + password.
 
 ## iPhone
 

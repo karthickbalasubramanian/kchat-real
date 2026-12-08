@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- K-15: Cordova whitelist narrowed from a wildcard. Capacitor
+     does not read this file (kept only so an auditor sees the narrowed
+     list, not a wildcard). Only the canonical HTTPS server and loopback
+     (local test server, dev only). No .onion origin — Tor was removed
+     2026-12-08. NOTE: `npx cap sync` regenerates this file back to a
+     wildcard — re-apply this narrowed version after every sync, and the
+     release gate (mobile/scripts/check-release.sh) fails if a wildcard
+     is present. -->
+<widget version="1.0.0" xmlns="http://www.w3.org/ns/widgets" xmlns:cdv="http://cordova.apache.org/ns/1.0">
+  <access origin="https://kchat-real.onrender.com" />
+  <access origin="http://127.0.0.1" />
+  <access origin="http://localhost" />
+</widget>

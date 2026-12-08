@@ -9,7 +9,7 @@ Karthick's Mac from the project in this folder
 
 ## What this is — honest limits
 
-- This app wraps the **real Kchat client**: phone + password signup/login,
+- This app wraps the **real Kchat client**: username + password signup/login,
   end-to-end encryption (ECDH P-256 + AES-256-GCM), QR / `kchat://invite`
   links, wired to a shared server. No demo chats, no analytics, no tracking.
 - The iOS project is in sync with the real client v2.1:
@@ -21,11 +21,12 @@ Karthick's Mac from the project in this folder
   defaults to that URL. **Two phones can only message each other when
   both point at the SAME deployed server.** Render free tier sleeps
   after inactivity — first request can take ~50 seconds to wake.
-- **Tor — OFF by default in the store build:** the release client
-  defaults Tor off, with Tor as an in-app option. The onion service is
-  NOT published yet, so Tor-on would refuse to connect. Tor routing is
-  UNTESTED end-to-end (no device, no published onion). See `TOR-ANDROID.md`
-  and `../tor/`. Do not claim Tor works in the store listing.
+- **VPN — free, via Cloudflare WARP:** Tor was removed entirely in
+  v2.2. The app connects directly over HTTPS to the canonical server.
+  The default free VPN is WARP (1.1.1.1 app, no account, no data limit);
+  without it the user's IP is visible to the server. See
+  `VPN-ANDROID.md` and `../SECURITY-REMEDIATION-2026-12-08.md`. Do not
+  claim any IP hiding without a VPN turned on.
 - **Persistence — BLOCKER, see ../../kchat-release/RELEASE-CHECKLIST.md:**
   the live Render server still stores data in a JSON file with no
   persistent disk, so a Render restart wipes accounts/messages (verified
@@ -40,13 +41,13 @@ Karthick's Mac from the project in this folder
   "Export compliance" below. This is NOT legal advice; confirm it in
   App Store Connect before submission.
 - `ios/App/App/PrivacyInfo.xcprivacy` (new): NSPrivacyTracking = false,
-  no tracking domains, collected data = phone number, name, and
+  no tracking domains, collected data = username, display name, and
   ciphertext user content, all for App Functionality only. **In Xcode,
   add this file to the App target** (drag it into the project, tick the
   App target, and confirm it is bundled) — it was not verified in Xcode
   here, because there is no Mac/Xcode on this VM.
 - Client defaults: Server URL `https://kchat-real.onrender.com`,
-  Tor off by default, Tor toggle still in the app.
+  No Tor mode; VPN status pill in the app instead.
 
 ## Prereqs on the Mac
 
@@ -80,7 +81,7 @@ Karthick's Mac from the project in this folder
    - First run on a real iPhone: the phone asks you to trust the developer
      (Settings → General → VPN & Device Management → trust your Apple ID).
 6. In the app, check the Server URL is
-   `https://kchat-real.onrender.com` and Tor is OFF, then sign up.
+   `https://kchat-real.onrender.com`, then sign up.
    Test a real message to a second phone on the same server URL.
 
 ## Steps — TestFlight / App Store (only after the persistence fix)
@@ -112,7 +113,7 @@ be required — that is a user-only step, not done here.
 ## If you change the web client
 
 1. Replace `www/index.html` with the new client (keep the release
-   defaults: Render URL, Tor off by default).
+   defaults: Render URL).
 2. Run `npx cap sync` in `kchat-real/mobile/` (updates
    `ios/App/App/public/` and `android/app/src/main/assets/public/`).
 3. Rebuild in Xcode. The Android release build must be rebuilt
@@ -123,5 +124,5 @@ be required — that is a user-only step, not done here.
 - Do not claim an IPA was built on the Linux VM — it was not and cannot be.
 - Do not submit this to the App Store until the persistence blocker is
   fixed and proven on Render (see the release checklist).
-- Do not claim Tor works end-to-end — it is untested and the onion
-  service is not published.
+- Do not claim any IP hiding without a VPN — the app connects directly
+  over HTTPS and the IP is visible unless WARP (or another VPN) is on.

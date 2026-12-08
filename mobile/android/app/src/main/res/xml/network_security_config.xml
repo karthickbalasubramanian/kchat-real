@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- K-12 (re-scoped 2026-12-08): cleartext denied globally; cleartext is
+     permitted ONLY for loopback (the local test server on
+     http://127.0.0.1:3000, dev harness only). There is NO .onion
+     exception any more — Tor was removed entirely, and the app only talks
+     HTTPS to the canonical server. The free VPN (Cloudflare WARP) is a
+     system VPN and needs no cleartext exception: the app's own traffic
+     is HTTPS either way. No usesCleartextTraffic=true anywhere. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">localhost</domain>
+    </domain-config>
+</network-security-config>

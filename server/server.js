@@ -6,15 +6,28 @@
  *   JSON file (data.json) for local development.
  * - The server NEVER sees plaintext. Clients encrypt with ECDH P-256 +
  *   AES-256-GCM before sending; the server stores and relays only
- *   {cipher, iv} and pushes them to the other phone over WebSocket.
- * - Accounts: phone number + password. Passwords are stored only as
- *   scrypt hashes with a per-account salt — never in plain text.
- * - Signup verification is a 6-digit code generated here and returned in
- *   the signup response, shown on screen in the app. No SMS is sent,
- *   no SMS provider is used, nothing is paid.
- * - QR / invite: an invite is kchat://invite?u=<phone>&n=<name>. The
- *   client resolves it with GET /api/lookup?phone=… which returns the
- *   peer's name + public key, then derives the shared chat key locally.
+ *   {cipher, iv} and pushes them to the other user over WebSocket.
+ * - Identity is USERNAME only (K-04, as decided 2026-12-08). There is no
+ *   phone number anywhere in the API, the stores, or the client: no
+ *   /api/verify, no OTP/code, no pending signups, no SMS provider, no
+ *   SMS env vars. Signup is a single step — POST /api/signup with
+ *   {username, name, password, publicKey} — which creates the account
+ *   with its identity public key and returns a session. That closes
+ *   K-04 by removing the phone identity that was never verified,
+ *   instead of by SMS verification.
+ * - Usernames are canonical lowercase: 3–32 chars, start with a letter,
+ *   letters/digits/underscore/dot only, no "..", no trailing dot.
+ *   Uniqueness is case-insensitive on the canonical form. Display
+ *   "name" is a separate free-text field.
+ * - Sessions (K-06): 7-day lifetime, rotated on every login/signup
+ *   (all older sessions for the username are deleted), revocable via
+ *   POST /api/logout. WebSocket auth is a first-frame {"type":"auth"}
+ *   message — the token NEVER appears in the URL.
+ * - Disappearing messages (K-14): expiry is enforced server-side
+ *   (5s purge sweep + purge on read); expired messages are never served.
+ * - QR / invite: an invite is kchat://invite?u=<username>&n=<name>. The
+ *   client resolves it with GET /api/lookup?username=… which returns
+ *   the peer's name + public key, then derives the shared chat key locally.
  *
  * Storage note: on Render's free tier the web service has no persistent
  * disk, so the JSON file was wiped on every restart. Postgres is the
@@ -31,20 +44,48 @@ const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_FILE = path.join(__dirname, 'data.json');
 const DATABASE_URL = process.env.DATABASE_URL || '';
+// K-06: sessions live 7 days (was 30), rotated on login/signup.
+const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 
-function normPhone(p) {
-  return String(p || '').replace(/[\s\-()]/g, '');
+// Username rules (enforced identically client + server). Canonical form
+// is lowercase. 3–32 chars, starts with a letter, letters/digits/
+// underscore/dot only, no "..", no trailing dot.
+const USERNAME_RE = /^[a-zA-Z][a-zA-Z0-9._]{2,31}$/;
+function canonUsername(u) {
+  return String(u || '').trim().toLowerCase();
 }
-function isValidPhone(p) {
-  return /^\+?\d{7,15}$/.test(normPhone(p));
+function isValidUsername(u) {
+  const c = canonUsername(u);
+  if (!USERNAME_RE.test(c)) return false;
+  if (c.includes('..') || c.endsWith('.')) return false;
+  return true;
 }
-function newId() { return crypto.randomBytes(12).toString('hex'); }
 function newToken() { return crypto.randomBytes(32).toString('hex'); }
-function newCode() { return String(Math.floor(100000 + Math.random() * 900000)); }
 
 function hashPassword(password, salt) {
   return crypto.scryptSync(password, salt, 64).toString('hex');
 }
+
+// ---------- 3-strike lock + admin recovery + 24h timer cap ----------
+// Wrong password 3 times -> the account locks immediately, server-side
+// (failedLogins + lockedAt on the account row). While locked, login is
+// refused even with the right password. ONLY an admin-issued recovery
+// key can reopen it (POST /api/admin/unlock): the admin verifies the
+// user out of band, issues a new recovery key, and the user re-registers
+// with a new password + new identity key. The recovery key NEVER
+// decrypts past messages — on unlock the server deletes every message
+// to/from that account, because the old identity key is gone and the old
+// ciphertext is unrecoverable by design. Trade-off, stated plainly: the
+// admin is a trusted recovery authority. A compromised admin could issue
+// a recovery key to an attacker who also knows the victim's username —
+// but the admin can never silently read messages, because there is no
+// password or key-escrow backdoor and no message key ever touches the
+// server. This is NOT pure zero-trust E2E; it is recovery with a
+// trusted admin, chosen by the owner over permanent lockout.
+const MAX_LOGIN_ATTEMPTS = 3;
+const MAX_TIMER_SECONDS = 86400; // disappearing-message timer cap: 24 hours, hard
+function sha256Hex(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
+function newRecoveryKey() { return crypto.randomBytes(32).toString('base64url'); }
 
 // ---------- storage ----------
 // One async store interface, two backends. Postgres when DATABASE_URL is
@@ -53,7 +94,10 @@ function hashPassword(password, salt) {
 const store = DATABASE_URL ? makePgStore(DATABASE_URL) : makeJsonStore();
 
 function makeJsonStore() {
-  let db = { accounts: {}, sessions: {}, pending: {}, messages: [], seq: 1 };
+  // NOTE: a data.json written by the old phone-keyed server is NOT
+  // compatible with this username-keyed store. Local dev data must
+  // start fresh (delete data.json); the server does not migrate it.
+  let db = { accounts: {}, sessions: {}, messages: [], seq: 1 };
   function load() {
     try {
       if (fs.existsSync(DATA_FILE)) {
@@ -68,22 +112,26 @@ function makeJsonStore() {
   return {
     kind: 'json',
     async init() { load(); },
-    async getAccount(phone) { return db.accounts[phone] || null; },
-    async putAccount(acc) { db.accounts[acc.phone] = acc; save(); },
-    async deleteAccount(phone) {
-      delete db.accounts[phone];
-      for (const t of Object.keys(db.sessions)) if (db.sessions[t].phone === phone) delete db.sessions[t];
-      db.messages = db.messages.filter(m => m.from !== phone && m.to !== phone);
+    async getAccount(username) { return db.accounts[username] || null; },
+    async putAccount(acc) { db.accounts[acc.username] = acc; save(); },
+    async deleteAccount(username) {
+      delete db.accounts[username];
+      for (const t of Object.keys(db.sessions)) if (db.sessions[t].username === username) delete db.sessions[t];
+      db.messages = db.messages.filter(m => m.from !== username && m.to !== username);
+      save();
+    },
+    async deleteAllMessagesForUser(username) {
+      // Used on admin recovery unlock: past ciphertext is unrecoverable
+      // under the new identity key, so it is deleted, not left dangling.
+      db.messages = db.messages.filter(m => m.from !== username && m.to !== username);
       save();
     },
     async countAccounts() { return Object.keys(db.accounts).length; },
     async getSession(token) { return db.sessions[token] || null; },
     async putSession(token, s) { db.sessions[token] = s; save(); },
-    async getPending(id) { return db.pending[id] || null; },
-    async putPending(id, p) { db.pending[id] = p; save(); },
-    async deletePending(id) { delete db.pending[id]; save(); },
-    async purgeExpiredPending(now) {
-      for (const id of Object.keys(db.pending)) if (db.pending[id].expiresAt <= now) delete db.pending[id];
+    async deleteSession(token) { delete db.sessions[token]; save(); },
+    async deleteSessionsForUsername(username) {
+      for (const t of Object.keys(db.sessions)) if (db.sessions[t].username === username) delete db.sessions[t];
       save();
     },
     async nextSeq() { const id = String(db.seq++); save(); return id; },
@@ -96,8 +144,8 @@ function makeJsonStore() {
       if (db.messages.length !== before) save();
       return before - db.messages.length;
     },
-    async listMessagesForUser(phone) {
-      return db.messages.filter(m => m.from === phone || m.to === phone).sort((a, b) => a.ts - b.ts);
+    async listMessagesForUser(username) {
+      return db.messages.filter(m => m.from === username || m.to === username).sort((a, b) => a.ts - b.ts);
     },
     async listMessagesForConv(key) {
       return db.messages.filter(m => m.conv === key).sort((a, b) => a.ts - b.ts);
@@ -115,11 +163,10 @@ function makePgStore(url) {
   const pool = new Pool({ connectionString: url, ssl });
   pool.on('error', (e) => console.error('pg pool error:', e.message));
 
-  const toAccount = (r) => r ? { name: r.name, phone: r.phone, passHash: r.pass_hash, salt: r.salt, publicKey: r.public_key, createdAt: Number(r.created_at) } : null;
-  const toSession = (r) => r ? { phone: r.phone, expiresAt: Number(r.expires_at) } : null;
-  const toPending = (r) => r ? { name: r.name, phone: r.phone, passHash: r.pass_hash, salt: r.salt, code: r.code, expiresAt: Number(r.expires_at) } : null;
+  const toAccount = (r) => r ? { name: r.name, username: r.username, passHash: r.pass_hash, salt: r.salt, publicKey: r.public_key, createdAt: Number(r.created_at), failedLogins: r.failed_logins || 0, lockedAt: r.locked_at === null ? null : Number(r.locked_at), recoveryHash: r.recovery_hash || null } : null;
+  const toSession = (r) => r ? { username: r.username, expiresAt: Number(r.expires_at) } : null;
   const toMessage = (r) => r ? {
-    id: r.id, conv: r.conv, from: r.from_phone, to: r.to_phone,
+    id: r.id, conv: r.conv, from: r.from_username, to: r.to_username,
     cipher: r.cipher, iv: r.iv, timer: r.timer, read: r.read, deleted: r.deleted,
     ts: Number(r.ts), expiresAt: r.expires_at === null ? null : Number(r.expires_at),
   } : null;
@@ -127,9 +174,16 @@ function makePgStore(url) {
   return {
     kind: 'postgres',
     async init() {
+      // Fresh DB: creates the username-keyed schema. Old (phone-keyed)
+      // DB: CREATE TABLE IF NOT EXISTS is a no-op, then the migration
+      // block below renames the columns in place. The pending table
+      // from the old OTP flow is dropped — it is no longer created or
+      // used, and any pending signup in it could never complete now
+      // that /api/verify is gone (pending signups also expired in
+      // 10 minutes anyway).
       await pool.query(`
         CREATE TABLE IF NOT EXISTS accounts (
-          phone TEXT PRIMARY KEY,
+          username TEXT PRIMARY KEY,
           name TEXT NOT NULL,
           pass_hash TEXT NOT NULL,
           salt TEXT NOT NULL,
@@ -138,24 +192,14 @@ function makePgStore(url) {
         );
         CREATE TABLE IF NOT EXISTS sessions (
           token TEXT PRIMARY KEY,
-          phone TEXT NOT NULL,
-          expires_at BIGINT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS sessions_phone_idx ON sessions (phone);
-        CREATE TABLE IF NOT EXISTS pending (
-          signup_id TEXT PRIMARY KEY,
-          name TEXT NOT NULL,
-          phone TEXT NOT NULL,
-          pass_hash TEXT NOT NULL,
-          salt TEXT NOT NULL,
-          code TEXT NOT NULL,
+          username TEXT NOT NULL,
           expires_at BIGINT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS messages (
           id TEXT PRIMARY KEY,
           conv TEXT NOT NULL,
-          from_phone TEXT NOT NULL,
-          to_phone TEXT NOT NULL,
+          from_username TEXT NOT NULL,
+          to_username TEXT NOT NULL,
           cipher TEXT NOT NULL,
           iv TEXT NOT NULL,
           timer INTEGER NOT NULL DEFAULT 0,
@@ -165,35 +209,69 @@ function makePgStore(url) {
           expires_at BIGINT,
           seq BIGINT NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS messages_conv_idx ON messages (conv, ts);
-        CREATE INDEX IF NOT EXISTS messages_to_idx ON messages (to_phone, ts);
-        CREATE INDEX IF NOT EXISTS messages_from_idx ON messages (from_phone, ts);
         CREATE TABLE IF NOT EXISTS kchat_meta (
           key TEXT PRIMARY KEY,
           value TEXT NOT NULL
         );
       `);
+      await pool.query(`
+        DO $$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'phone') THEN
+            ALTER TABLE accounts RENAME COLUMN phone TO username;
+          END IF;
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'sessions' AND column_name = 'phone') THEN
+            ALTER TABLE sessions RENAME COLUMN phone TO username;
+          END IF;
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'messages' AND column_name = 'from_phone') THEN
+            ALTER TABLE messages RENAME COLUMN from_phone TO from_username;
+          END IF;
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'messages' AND column_name = 'to_phone') THEN
+            ALTER TABLE messages RENAME COLUMN to_phone TO to_username;
+          END IF;
+          DROP INDEX IF EXISTS sessions_phone_idx;
+          DROP INDEX IF EXISTS messages_to_idx;
+          DROP INDEX IF EXISTS messages_from_idx;
+        END $$;
+        DROP TABLE IF EXISTS pending;
+      `);
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS sessions_username_idx ON sessions (username);
+        CREATE INDEX IF NOT EXISTS messages_conv_idx ON messages (conv, ts);
+        CREATE INDEX IF NOT EXISTS messages_to_username_idx ON messages (to_username, ts);
+        CREATE INDEX IF NOT EXISTS messages_from_username_idx ON messages (from_username, ts);
+      `);
+      // 3-strike lock columns (added 2026-12-08; harmless on fresh DBs).
+      await pool.query(`
+        ALTER TABLE accounts ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE accounts ADD COLUMN IF NOT EXISTS locked_at BIGINT;
+        ALTER TABLE accounts ADD COLUMN IF NOT EXISTS recovery_hash TEXT;
+      `);
     },
-    async getAccount(phone) {
-      const { rows } = await pool.query('SELECT * FROM accounts WHERE phone = $1', [phone]);
+    async getAccount(username) {
+      const { rows } = await pool.query('SELECT * FROM accounts WHERE username = $1', [username]);
       return toAccount(rows[0]);
     },
     async putAccount(acc) {
       await pool.query(
-        `INSERT INTO accounts (phone, name, pass_hash, salt, public_key, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (phone) DO UPDATE SET name = EXCLUDED.name, pass_hash = EXCLUDED.pass_hash,
-           salt = EXCLUDED.salt, public_key = EXCLUDED.public_key, created_at = EXCLUDED.created_at`,
-        [acc.phone, acc.name, acc.passHash, acc.salt, acc.publicKey ? JSON.stringify(acc.publicKey) : null, acc.createdAt]);
+        `INSERT INTO accounts (username, name, pass_hash, salt, public_key, created_at, failed_logins, locked_at, recovery_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (username) DO UPDATE SET name = EXCLUDED.name, pass_hash = EXCLUDED.pass_hash,
+           salt = EXCLUDED.salt, public_key = EXCLUDED.public_key, created_at = EXCLUDED.created_at,
+           failed_logins = EXCLUDED.failed_logins, locked_at = EXCLUDED.locked_at, recovery_hash = EXCLUDED.recovery_hash`,
+        [acc.username, acc.name, acc.passHash, acc.salt, acc.publicKey ? JSON.stringify(acc.publicKey) : null, acc.createdAt, acc.failedLogins || 0, acc.lockedAt || null, acc.recoveryHash || null]);
     },
-    async deleteAccount(phone) {
+    async deleteAccount(username) {
       await pool.query('BEGIN');
       try {
-        await pool.query('DELETE FROM messages WHERE from_phone = $1 OR to_phone = $1', [phone]);
-        await pool.query('DELETE FROM sessions WHERE phone = $1', [phone]);
-        await pool.query('DELETE FROM accounts WHERE phone = $1', [phone]);
+        await pool.query('DELETE FROM messages WHERE from_username = $1 OR to_username = $1', [username]);
+        await pool.query('DELETE FROM sessions WHERE username = $1', [username]);
+        await pool.query('DELETE FROM accounts WHERE username = $1', [username]);
         await pool.query('COMMIT');
       } catch (e) { await pool.query('ROLLBACK'); throw e; }
+    },
+    async deleteAllMessagesForUser(username) {
+      await pool.query('DELETE FROM messages WHERE from_username = $1 OR to_username = $1', [username]);
     },
     async countAccounts() {
       const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM accounts');
@@ -205,28 +283,15 @@ function makePgStore(url) {
     },
     async putSession(token, s) {
       await pool.query(
-        `INSERT INTO sessions (token, phone, expires_at) VALUES ($1, $2, $3)
-         ON CONFLICT (token) DO UPDATE SET phone = EXCLUDED.phone, expires_at = EXCLUDED.expires_at`,
-        [token, s.phone, s.expiresAt]);
+        `INSERT INTO sessions (token, username, expires_at) VALUES ($1, $2, $3)
+         ON CONFLICT (token) DO UPDATE SET username = EXCLUDED.username, expires_at = EXCLUDED.expires_at`,
+        [token, s.username, s.expiresAt]);
     },
-    async getPending(id) {
-      const { rows } = await pool.query('SELECT * FROM pending WHERE signup_id = $1', [id]);
-      return toPending(rows[0]);
+    async deleteSession(token) {
+      await pool.query('DELETE FROM sessions WHERE token = $1', [token]);
     },
-    async putPending(id, p) {
-      await pool.query(
-        `INSERT INTO pending (signup_id, name, phone, pass_hash, salt, code, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (signup_id) DO UPDATE SET name = EXCLUDED.name, phone = EXCLUDED.phone,
-           pass_hash = EXCLUDED.pass_hash, salt = EXCLUDED.salt, code = EXCLUDED.code,
-           expires_at = EXCLUDED.expires_at`,
-        [id, p.name, p.phone, p.passHash, p.salt, p.code, p.expiresAt]);
-    },
-    async deletePending(id) {
-      await pool.query('DELETE FROM pending WHERE signup_id = $1', [id]);
-    },
-    async purgeExpiredPending(now) {
-      await pool.query('DELETE FROM pending WHERE expires_at <= $1', [now]);
+    async deleteSessionsForUsername(username) {
+      await pool.query('DELETE FROM sessions WHERE username = $1', [username]);
     },
     async nextSeq() {
       // Atomic counter in kchat_meta, so message ids never collide or
@@ -239,7 +304,7 @@ function makePgStore(url) {
     },
     async addMessage(m) {
       await pool.query(
-        `INSERT INTO messages (id, conv, from_phone, to_phone, cipher, iv, timer, read, deleted, ts, expires_at, seq)
+        `INSERT INTO messages (id, conv, from_username, to_username, cipher, iv, timer, read, deleted, ts, expires_at, seq)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [m.id, m.conv, m.from, m.to, m.cipher, m.iv, m.timer, m.read, m.deleted, m.ts, m.expiresAt, Number(m.id)]);
       return m;
@@ -259,9 +324,9 @@ function makePgStore(url) {
         'DELETE FROM messages WHERE expires_at IS NOT NULL AND expires_at <= $1', [now]);
       return rowCount;
     },
-    async listMessagesForUser(phone) {
+    async listMessagesForUser(username) {
       const { rows } = await pool.query(
-        'SELECT * FROM messages WHERE from_phone = $1 OR to_phone = $1 ORDER BY ts ASC, seq ASC', [phone]);
+        'SELECT * FROM messages WHERE from_username = $1 OR to_username = $1 ORDER BY ts ASC, seq ASC', [username]);
       return rows.map(toMessage);
     },
     async listMessagesForConv(key) {
@@ -276,11 +341,10 @@ function makePgStore(url) {
   };
 }
 
-// Expire self-destruct messages + stale pending signups every 5s.
+// Expire self-destruct messages every 5s.
 setInterval(async () => {
   try {
     await store.purgeExpiredMessages(Date.now());
-    await store.purgeExpiredPending(Date.now());
   } catch (e) { console.error('purge failed:', e.message); }
 }, 5000);
 
@@ -290,16 +354,16 @@ async function purgeExpired() {
   try { await store.purgeExpiredMessages(Date.now()); } catch (e) { console.error('purge failed:', e.message); }
 }
 
-// ---------- WebSocket clients: phone -> Set<ws> ----------
-const live = new Map(); // phone -> Set of sockets
-function pushTo(phone, payload) {
-  const set = live.get(phone);
+// ---------- WebSocket clients: username -> Set<ws> ----------
+const live = new Map(); // username -> Set of sockets
+function pushTo(username, payload) {
+  const set = live.get(username);
   if (!set) return false;
   const data = JSON.stringify(payload);
   for (const ws of set) { try { if (ws.readyState === 1) ws.send(data); } catch (_) {} }
   return true;
 }
-function convKey(a, b) { return [normPhone(a), normPhone(b)].sort().join('|'); }
+function convKey(a, b) { return [canonUsername(a), canonUsername(b)].sort().join('|'); }
 
 // ---------- HTTP helpers ----------
 function send(res, status, obj) {
@@ -315,13 +379,30 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
-async function authPhone(req) {
+async function authUsername(req) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) return null;
   const s = await store.getSession(token);
   if (!s || s.expiresAt < Date.now()) return null;
-  return s.phone;
+  return s.username;
+}
+
+// ---------- signup rate limits: in-memory, reset on expiry ----------
+// Max 5 signup requests per username per hour, max 20 per IP per hour.
+const signupLimits = { byUsername: new Map(), byIp: new Map() };
+function hitRateLimit(map, key, max, windowMs) {
+  const now = Date.now();
+  const list = (map.get(key) || []).filter(t => now - t < windowMs);
+  if (list.length >= max) return true;
+  list.push(now);
+  map.set(key, list);
+  return false;
+}
+function clientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
 const server = http.createServer(async (req, res) => {
@@ -336,54 +417,147 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, service: 'kchat-real', store: store.kind, accounts: await store.countAccounts(), messages: await store.countMessages(), live: [...live.keys()] });
     }
 
-    // --- signup: step 1, returns the 6-digit code on screen (no SMS) ---
+    // --- invite landing page (interop): https://<server>/invite?u=<username>&n=<name>
+    // A chat app or browser that cannot open the kchat:// scheme lands here
+    // instead. The page offers one tap to open the invite in Kchat and a
+    // copyable link; it never creates an account and never reveals whether
+    // the username exists (the client checks that via /api/lookup). ---
+    if (req.method === 'GET' && url.pathname === '/invite') {
+      const u = canonUsername(url.searchParams.get('u') || '');
+      const n = (url.searchParams.get('n') || '').slice(0, 64);
+      const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const deep = 'kchat://invite?u=' + encodeURIComponent(u) + '&n=' + encodeURIComponent(n);
+      const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"/>'
+        + '<meta name="viewport" content="width=device-width, initial-scale=1"/>'
+        + '<title>Kchat invite</title></head><body style="font-family:system-ui,sans-serif;max-width:480px;margin:48px auto;padding:0 16px;line-height:1.5">'
+        + '<h1>Kchat invite</h1>'
+        + (u ? '<p><b>' + esc(n || u) + '</b> (@' + esc(u) + ') invited you to chat on Kchat.</p>'
+          + '<p><a href="' + esc(deep) + '" style="display:inline-block;padding:12px 20px;background:#0b3d36;color:#fff;border-radius:10px;text-decoration:none">Open in Kchat</a></p>'
+          + '<p style="color:#5c6f68">If nothing opens, install the Kchat app, then paste this invite link in it:</p>'
+          + '<p style="word-break:break-all;background:#f3f6f4;padding:10px;border-radius:8px">' + esc(deep) + '</p>'
+          : '<p>This invite link is missing a username. Ask the sender for a fresh invite.</p>')
+        + '</body></html>';
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(html) });
+      return res.end(html);
+    }
+
+    // --- signup (single step, K-04): identity is a username, no phone,
+    // no code, no SMS. The account is created here with its identity
+    // public key and a session is returned. ---
     if (req.method === 'POST' && url.pathname === '/api/signup') {
       const b = await readBody(req);
-      const phone = normPhone(b.phone);
+      const username = canonUsername(b.username);
+      if (!isValidUsername(username)) return send(res, 400, { error: 'Username must be 3–32 characters, start with a letter, and use only letters, digits, underscore or dot (no "..", no trailing dot).' });
       if (!b.name || String(b.name).trim().length < 2) return send(res, 400, { error: 'Enter your name.' });
-      if (!isValidPhone(phone)) return send(res, 400, { error: 'Enter a valid phone number.' });
       if (!b.password || b.password.length < 8) return send(res, 400, { error: 'Password must be at least 8 characters.' });
-      if (await store.getAccount(phone)) return send(res, 409, { error: 'An account with that number already exists. Log in instead.' });
-      const signupId = newId();
-      const salt = crypto.randomBytes(16).toString('hex');
-      const pending = {
-        name: String(b.name).trim(), phone,
-        passHash: hashPassword(b.password, salt), salt,
-        code: newCode(), expiresAt: Date.now() + 10 * 60 * 1000,
-      };
-      await store.putPending(signupId, pending);
-      return send(res, 200, { signupId, code: pending.code });
-    }
-
-    // --- signup: step 2, verify code + register public key ---
-    if (req.method === 'POST' && url.pathname === '/api/verify') {
-      const b = await readBody(req);
-      const p = await store.getPending(b.signupId);
-      if (!p || p.expiresAt < Date.now()) return send(res, 400, { error: 'That signup expired. Start again.' });
-      if (String(b.code).trim() !== p.code) return send(res, 400, { error: 'That code does not match.' });
       if (!b.publicKey || typeof b.publicKey !== 'object') return send(res, 400, { error: 'Missing encryption public key.' });
-      await store.putAccount({ name: p.name, phone: p.phone, passHash: p.passHash, salt: p.salt, publicKey: b.publicKey, createdAt: Date.now() });
-      await store.deletePending(b.signupId);
+      if (!b.recoveryHash || !/^[0-9a-f]{64}$/.test(String(b.recoveryHash))) return send(res, 400, { error: 'Missing recovery key. The app generates one at signup — update the app.' });
+      if (hitRateLimit(signupLimits.byUsername, username, 5, 3600 * 1000)) return send(res, 429, { error: 'Too many signup requests for this username. Try again later.' });
+      if (hitRateLimit(signupLimits.byIp, clientIp(req), 20, 3600 * 1000)) return send(res, 429, { error: 'Too many signup requests from this address. Try again later.' });
+      if (await store.getAccount(username)) return send(res, 409, { error: 'That username is already taken.' });
+      const salt = crypto.randomBytes(16).toString('hex');
+      const name = String(b.name).trim();
+      await store.putAccount({ name, username, passHash: hashPassword(b.password, salt), salt, publicKey: b.publicKey, createdAt: Date.now(), failedLogins: 0, lockedAt: null, recoveryHash: String(b.recoveryHash) });
       const token = newToken();
-      await store.putSession(token, { phone: p.phone, expiresAt: Date.now() + 30 * 24 * 3600 * 1000 });
-      return send(res, 200, { token, phone: p.phone, name: p.name, publicKey: b.publicKey });
+      await store.putSession(token, { username, expiresAt: Date.now() + SESSION_TTL_MS });
+      return send(res, 200, { token, username, name, publicKey: b.publicKey });
     }
 
-    // --- login ---
+    // --- login (3-strike lock: 3 wrong passwords -> locked immediately) ---
     if (req.method === 'POST' && url.pathname === '/api/login') {
       const b = await readBody(req);
-      const phone = normPhone(b.phone);
-      const acc = await store.getAccount(phone);
-      if (!acc) return send(res, 404, { error: 'No account with that number yet. Create an account first.' });
-      if (hashPassword(b.password || '', acc.salt) !== acc.passHash) return send(res, 401, { error: 'Wrong password.' });
+      const username = canonUsername(b.username);
+      const acc = await store.getAccount(username);
+      if (!acc) return send(res, 404, { error: 'No account with that username yet. Create an account first.' });
+      if (acc.lockedAt) return send(res, 423, { error: 'This account is locked after 3 wrong passwords. Only a new recovery key from the admin can reopen it.', locked: true });
+      if (hashPassword(b.password || '', acc.salt) !== acc.passHash) {
+        acc.failedLogins = (acc.failedLogins || 0) + 1;
+        if (acc.failedLogins >= MAX_LOGIN_ATTEMPTS) {
+          acc.lockedAt = Date.now();
+          await store.putAccount(acc);
+          return send(res, 423, { error: 'Wrong password 3 times — this account is now locked. Only a new recovery key from the admin can reopen it.', locked: true });
+        }
+        await store.putAccount(acc);
+        return send(res, 401, { error: 'Wrong password.' });
+      }
+      acc.failedLogins = 0;
+      await store.putAccount(acc);
       const token = newToken();
-      await store.putSession(token, { phone, expiresAt: Date.now() + 30 * 24 * 3600 * 1000 });
-      return send(res, 200, { token, phone, name: acc.name, publicKey: acc.publicKey });
+      await store.deleteSessionsForUsername(username); // K-06: rotate
+      await store.putSession(token, { username, expiresAt: Date.now() + SESSION_TTL_MS });
+      return send(res, 200, { token, username, name: acc.name, publicKey: acc.publicKey });
+    }
+
+    // --- admin recovery (gated by ADMIN_KEY env, never committed) ---
+    // POST /api/admin/issue-recovery {username, adminKey} -> {recoveryKey}
+    // The admin verifies the locked user out of band, then issues a NEW
+    // recovery key and hands it to the user out of band. Issuing does NOT
+    // unlock the account and does NOT reveal or reset the password — it
+    // only replaces the stored recovery hash. The user then completes
+    // /api/admin/unlock with that key + a new password + a new identity
+    // public key. If ADMIN_KEY is not set, both endpoints refuse (503).
+    function adminAuthed(b) {
+      const key = process.env.ADMIN_KEY;
+      if (!key) return 'unconfigured';
+      return (b.adminKey && b.adminKey === key) ? 'ok' : 'denied';
+    }
+    if (req.method === 'POST' && url.pathname === '/api/admin/issue-recovery') {
+      const b = await readBody(req);
+      const auth = adminAuthed(b);
+      if (auth === 'unconfigured') return send(res, 503, { error: 'Admin recovery is not configured on this server (ADMIN_KEY is not set).' });
+      if (auth !== 'ok') return send(res, 403, { error: 'Wrong admin key.' });
+      const username = canonUsername(b.username);
+      const acc = await store.getAccount(username);
+      if (!acc) return send(res, 404, { error: 'No account with that username.' });
+      const recoveryKey = newRecoveryKey();
+      acc.recoveryHash = sha256Hex(recoveryKey);
+      await store.putAccount(acc);
+      return send(res, 200, { username, recoveryKey });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/admin/unlock') {
+      const b = await readBody(req);
+      const username = canonUsername(b.username);
+      const acc = await store.getAccount(username);
+      if (!acc) return send(res, 404, { error: 'No account with that username.' });
+      if (!acc.lockedAt) return send(res, 400, { error: 'This account is not locked.' });
+      if (!b.recoveryKey || !acc.recoveryHash) return send(res, 403, { error: 'Wrong recovery key.' });
+      const given = Buffer.from(sha256Hex(b.recoveryKey), 'hex');
+      const stored = Buffer.from(acc.recoveryHash, 'hex');
+      if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored))
+        return send(res, 403, { error: 'Wrong recovery key.' });
+      if (!b.newPassword || b.newPassword.length < 8) return send(res, 400, { error: 'New password must be at least 8 characters.' });
+      if (!b.newPublicKey || typeof b.newPublicKey !== 'object') return send(res, 400, { error: 'Missing new encryption public key.' });
+      // New identity, new password, new recovery key. Past messages are
+      // deleted server-side: they were encrypted to the old identity key
+      // and are unrecoverable by design — nobody, not even the admin,
+      // can read them after this point.
+      await store.deleteAllMessagesForUser(username);
+      await store.deleteSessionsForUsername(username);
+      const salt = crypto.randomBytes(16).toString('hex');
+      const freshRecoveryKey = newRecoveryKey();
+      acc.passHash = hashPassword(b.newPassword, salt);
+      acc.salt = salt;
+      acc.publicKey = b.newPublicKey;
+      acc.failedLogins = 0;
+      acc.lockedAt = null;
+      acc.recoveryHash = sha256Hex(freshRecoveryKey);
+      await store.putAccount(acc);
+      const token = newToken();
+      await store.putSession(token, { username, expiresAt: Date.now() + SESSION_TTL_MS });
+      return send(res, 200, { token, username, name: acc.name, publicKey: b.newPublicKey, recoveryKey: freshRecoveryKey });
     }
 
     // --- everything below needs a session ---
-    const me = await authPhone(req);
+    const me = await authUsername(req);
     if (!me) return send(res, 401, { error: 'Not signed in.' });
+
+    // --- logout: revoke my current session token (K-06) ---
+    if (req.method === 'POST' && url.pathname === '/api/logout') {
+      const h = req.headers.authorization || '';
+      const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+      if (token) await store.deleteSession(token);
+      return send(res, 200, { ok: true });
+    }
 
     // --- delete my account: account + sessions + all messages to/from me ---
     if (req.method === 'DELETE' && url.pathname === '/api/account') {
@@ -402,12 +576,13 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
-    // --- lookup a peer by phone (QR / invite / new chat) ---
+    // --- lookup a peer by username (QR / invite / new chat) ---
     if (req.method === 'GET' && url.pathname === '/api/lookup') {
-      const phone = normPhone(url.searchParams.get('phone'));
-      const acc = await store.getAccount(phone);
-      if (!acc) return send(res, 404, { error: 'No Kchat account with that number.' });
-      return send(res, 200, { phone, name: acc.name, publicKey: acc.publicKey });
+      const username = canonUsername(url.searchParams.get('username'));
+      if (!isValidUsername(username)) return send(res, 400, { error: 'Bad username.' });
+      const acc = await store.getAccount(username);
+      if (!acc) return send(res, 404, { error: 'No Kchat account with that username.' });
+      return send(res, 200, { username, name: acc.name, publicKey: acc.publicKey });
     }
 
     // --- list my conversations (peers + last ciphertext only) ---
@@ -432,8 +607,8 @@ const server = http.createServer(async (req, res) => {
     // --- messages with one peer (ciphertext only) ---
     if (req.method === 'GET' && url.pathname === '/api/messages') {
       await purgeExpired();
-      const peer = normPhone(url.searchParams.get('peer'));
-      if (!isValidPhone(peer)) return send(res, 400, { error: 'Bad peer number.' });
+      const peer = canonUsername(url.searchParams.get('peer'));
+      if (!isValidUsername(peer)) return send(res, 400, { error: 'Bad peer username.' });
       const key = convKey(me, peer);
       const list = await store.listMessagesForConv(key);
       return send(res, 200, { messages: list });
@@ -442,13 +617,14 @@ const server = http.createServer(async (req, res) => {
     // --- send a message (ciphertext only; relayed live over WS) ---
     if (req.method === 'POST' && url.pathname === '/api/messages') {
       const b = await readBody(req);
-      const to = normPhone(b.to);
-      if (!isValidPhone(to)) return send(res, 400, { error: 'Bad recipient number.' });
-      if (!await store.getAccount(to)) return send(res, 404, { error: 'No Kchat account with that number.' });
+      const to = canonUsername(b.to);
+      if (!isValidUsername(to)) return send(res, 400, { error: 'Bad recipient username.' });
+      if (!await store.getAccount(to)) return send(res, 404, { error: 'No Kchat account with that username.' });
       if (typeof b.cipher !== 'string' || typeof b.iv !== 'string' || !b.cipher || !b.iv) {
         return send(res, 400, { error: 'Message must be ciphertext (cipher + iv). Plaintext is not accepted.' });
       }
       const timer = parseInt(b.timer, 10) || 0;
+      if (timer < 0 || timer > MAX_TIMER_SECONDS) return send(res, 400, { error: 'Timer must be between 0 and 86400 seconds (24 hours max).' });
       const m = {
         id: await store.nextSeq(), conv: convKey(me, to), from: me, to,
         cipher: b.cipher, iv: b.iv, timer, read: false, deleted: false,
@@ -490,23 +666,46 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// ---------- WebSocket: live push, same token auth ----------
+// ---------- WebSocket: live push. K-06: the token NEVER appears in the
+// URL. The client's FIRST frame must be {"type":"auth","token":"..."}.
+// The server waits up to 5s for it, validates the session, then sends
+// {"type":"hello","username":...}. Any other first frame, or no frame in
+// 5s, closes the socket with 4401. ----------
 const wss = new WebSocketServer({ server, path: '/ws' });
-wss.on('connection', async (ws, req) => {
-  const url = new URL(req.url, 'http://localhost');
-  const token = url.searchParams.get('token');
-  let s = null;
-  try { s = await store.getSession(token); } catch (e) { console.error('ws auth failed:', e.message); }
-  if (!s || s.expiresAt < Date.now()) { ws.close(4401, 'Not signed in'); return; }
-  const phone = s.phone;
-  if (!live.has(phone)) live.set(phone, new Set());
-  live.get(phone).add(ws);
-  ws.send(JSON.stringify({ type: 'hello', phone }));
-  const ping = setInterval(() => { try { ws.ping(); } catch (_) {} }, 30000);
+wss.on('connection', (ws) => {
+  let authed = false;
+  let username = null;
+  let ping = null;
+  const authTimer = setTimeout(() => {
+    if (!authed) { try { ws.close(4401, 'Auth timeout'); } catch (_) {} }
+  }, 5000);
+  ws.on('message', async (data) => {
+    if (authed) return; // no other client -> server frames are defined
+    let frame;
+    try { frame = JSON.parse(String(data)); } catch (_) {
+      clearTimeout(authTimer); ws.close(4401, 'Bad auth frame'); return;
+    }
+    if (!frame || frame.type !== 'auth' || typeof frame.token !== 'string' || !frame.token) {
+      clearTimeout(authTimer); ws.close(4401, 'Not signed in'); return;
+    }
+    let s = null;
+    try { s = await store.getSession(frame.token); } catch (e) { console.error('ws auth failed:', e.message); }
+    if (!s || s.expiresAt < Date.now()) { clearTimeout(authTimer); ws.close(4401, 'Not signed in'); return; }
+    authed = true;
+    username = s.username;
+    clearTimeout(authTimer);
+    if (!live.has(username)) live.set(username, new Set());
+    live.get(username).add(ws);
+    ws.send(JSON.stringify({ type: 'hello', username }));
+    ping = setInterval(() => { try { ws.ping(); } catch (_) {} }, 30000);
+  });
   ws.on('close', () => {
-    clearInterval(ping);
-    const set = live.get(phone);
-    if (set) { set.delete(ws); if (!set.size) live.delete(phone); }
+    clearTimeout(authTimer);
+    if (ping) clearInterval(ping);
+    if (username) {
+      const set = live.get(username);
+      if (set) { set.delete(ws); if (!set.size) live.delete(username); }
+    }
   });
 });
 

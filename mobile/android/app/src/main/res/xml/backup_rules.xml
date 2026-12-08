@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- K-08: backup rules for APIs below 31 (android:fullBackupContent).
+     Mirrors res/xml/data_extraction_rules.xml. allowBackup is false, so
+     these are belt-and-braces: even if backup is ever re-enabled, the
+     WebView store (which holds the session token and the encrypted key
+     vault in localStorage), all databases, and all shared preferences are
+     excluded from backup. -->
+<full-backup-content>
+    <exclude domain="file" path="app_webview/" />
+    <exclude domain="file" path="webview/" />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>
